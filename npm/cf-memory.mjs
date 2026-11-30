@@ -349,15 +349,10 @@ async function deploy(account, { rotate = false } = {}) {
 }
 
 async function existingConnection(options) {
-  if (options.url && options['token-file']) {
-    return {
-      connection: { url: validOrigin(options.url), token: parseToken(readLocal(options['token-file'])) },
-      reuseSaved: false,
-    };
-  }
-  const previous = readConnection() ?? deployment();
+  // Explicit replacement credentials also recover an unreadable old connection.
+  const previous = options.url && options['token-file'] ? null : readConnection() ?? deployment();
   const url = validOrigin(options.url ?? previous?.url ?? await ask('Worker URL: '));
-  const envToken = process.env.CF_MEMORY_ACCESS_TOKEN && process.env.CF_MEMORY_MCP_URL && validOrigin(process.env.CF_MEMORY_MCP_URL) === url
+  const envToken = !options['token-file'] && process.env.CF_MEMORY_ACCESS_TOKEN && process.env.CF_MEMORY_MCP_URL && validOrigin(process.env.CF_MEMORY_MCP_URL) === url
     ? process.env.CF_MEMORY_ACCESS_TOKEN : null;
   const reuseSaved = !options['token-file'] && !envToken && previous?.url === url;
   const token = options['token-file'] ? readLocal(options['token-file']) : envToken ?? (reuseSaved ? previous.token : await ask('API token (input hidden): ', { secret: true }));

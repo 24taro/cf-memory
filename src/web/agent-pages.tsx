@@ -103,7 +103,7 @@ export const AgentHealthPage: FC<{ handle?: string; clients: Health; server: Rec
   <AgentStyle /><div class="agent-view"><h1>エージェントの状態</h1><p class="sub">このアカウントに届いたクライアントの状態報告を表示します。最終通信から24時間を超えると通信なし、送信待ち・処理待ち・Recall停止などは要確認になります。</p>
   <div class="actions"><a class="button" href="/agent-health">最新の状態に更新</a><a href="/capture">イベントを調べる</a></div>
   <label><input id="agent-refresh" type="checkbox" style="width:auto" /> 自動更新（30秒・画面を表示中のみ）</label>
-  {!clients.length ? <article class="card"><strong>まだ通信を受け取っていません</strong><p>クライアントが状態を報告するとここに表示されます。会話ログの接続や送信状況は、フックを使う端末で下の診断コマンドを実行して確認してください。</p></article> : null}
+  {!clients.length ? <article class="card"><strong>まだ通信を受け取っていません</strong><p>この画面には、状態報告に対応したクライアントだけが表示されます。cf-memory に同梱のフックを使っている場合は、下の診断コマンドを端末で実行すると、接続とログの送信状況を確認できます。</p></article> : null}
   {clients.map(client => {
     const status = client.status, hooks = record(status.hooks), lastDistill = record(hooks.distill), attempts = record(status.provider_attempts);
     return <article class="card"><strong class={`state-${client.state}`}>{state(client.state)}</strong><span class="pill">Plugin {str(status.plugin_version) || '未報告'}</span>
@@ -122,7 +122,7 @@ export const AgentHealthPage: FC<{ handle?: string; clients: Health; server: Rec
         const hook = record(hooks[name]);
         return <li><strong>{name}</strong> · 成功 {date(hook.last_success)}<div class="muted">累積失敗数 {count(hook.failures)} · 最終失敗 {date(hook.last_failure)}{hook.ok === false ? ' · 要確認' : ''}</div></li>;
       })}</ul>
-      {typeof lastDistill.processed_events === 'number' ? <p class="muted">最終Distill: {count(lastDistill.processed_events)}原典・{count(lastDistill.candidates)}候補 · {str(lastDistill.provider)} · {str(lastDistill.mode)}。{Object.entries(record(lastDistill.decisions)).map(([action, n]) => `${action} ${count(n)}`).join(' / ')}</p> : null}
+      {typeof lastDistill.processed_events === 'number' ? <p class="muted">直近の処理：イベント {count(lastDistill.processed_events)}件、保存候補 {count(lastDistill.candidates)}件 · {str(lastDistill.provider)} · {str(lastDistill.mode)}。{Object.entries(record(lastDistill.decisions)).map(([action, n]) => `${action} ${count(n)}`).join(' / ')}</p> : null}
       {client.state !== 'healthy' ? <p>報告した端末で接続先とフックの状態を確認してください。</p> : null}
     </article>;
   })}
