@@ -31,6 +31,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Test the npm distribution
+        run: |
+          npm run pack:npm -- "$RUNNER_TEMP"
+          node scripts/test-npm-package.mjs "$RUNNER_TEMP"/cf-memory-*.tgz
       - run: npm run test:migrations
       - name: Authentication, data isolation, and installer tests
         if: github.event_name != 'workflow_dispatch' || !inputs.full

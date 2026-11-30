@@ -19,6 +19,25 @@ Worker 1つ、D1 データベース2つ、R2 バケット1つで動きます。�
 
 ## 導入
 
+### npm で始める
+
+macOS または Linux（Windows は WSL）で、Node.js 22.12 以降の 22.x または 24 以上と npm を用意します。Claude Code 2.1.327 以降か、`/hooks` が使える Codex CLI を使えます。
+
+```bash
+npm install -g cf-memory
+cf-memory setup
+```
+
+グローバルに入れずに始めるなら `npx cf-memory setup` でも動きます。npm インストールだけでは Cloudflare やクライアントの設定は変わりません。
+
+- **初めて使うPC**。セットアップで「Deploy on my Cloudflare account」を選びます。R2 を有効にした Workers Paid プラン、`workers.dev` サブドメイン、Bash、OpenSSL、curl が必要です。Cloudflare のログインを承認すると、自分のアカウントに Worker、2つの D1、R2 を用意します。アカウントが複数ある場合は、案内に沿って [Cloudflare アカウント ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/#copy-your-account-id) を入力します。
+- **2台目のPC**。「Connect this computer to an existing Worker」を選び、最初のPCで発行した Worker URL と API トークンを入力します。トークンの入力は画面に出ません。新しくデプロイする必要はありません。前のPCで npm からデプロイした場合、トークンは `~/.cf-memory/npm/deployment/.cf-memory.secrets` にあります。
+- **セットアップが終わったら**。Claude Code は再起動します。Codex は `cf-memory codex` で開き、`/hooks` で cf-memory のフックを承認します。`npx` で始めた場合は `npx cf-memory codex` です。普段の起動コマンドを使うなら、シェルで `eval "$(cf-memory env)"` を実行します。接続とフックの診断は `cf-memory doctor` で確認できます。
+
+Worker だけを用意するには `cf-memory deploy` を使います。npm で作った Worker を更新する場合は `npm install -g cf-memory@latest`、`cf-memory deploy` の順に実行します。元のデプロイを確認してから更新し、状態は `~/.cf-memory/npm/deployment` に残ります。クライアントを更新するときは `cf-memory connect` を再実行してください。Git 版で導入済みの Worker には `cf-memory connect` で接続できます。Claude Code が古いチェックアウトを参照している場合は、Claude Code のマーケットプレイスでその登録を確認してから npm 版に切り替えます。
+
+### Git から導入する
+
 **必要なもの。** R2 を有効にした Workers Paid プラン、Git、Bash、Node.js 22.12 以降の 22.x または 24 以上と npm、OpenSSL、curl。クライアントは Claude Code 2.1.327 以降か、`/hooks` が使える Codex CLI を用意します。以下の引き継ぎ手順は Codex CLI 0.170.0 と 0.172.0 で確認済みです。
 
 導入先の Cloudflare アカウントで **Workers & Pages** を開き、`workers.dev` サブドメインが設定されていることを確認します。[サブドメインの設定手順](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/#configure-workersdev)

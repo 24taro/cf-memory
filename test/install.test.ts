@@ -78,6 +78,7 @@ interface InstallFixtureOptions {
   legacyStorage?: boolean;
   loggedOut?: boolean;
   existingUrl?: string;
+  separateState?: boolean;
 }
 
 const primaryDB = '11111111-1111-4111-8111-111111111111';
@@ -85,7 +86,7 @@ const logDB = '22222222-2222-4222-8222-222222222222';
 const otherDB = '33333333-3333-4333-8333-333333333333';
 const bucketCreatedAt = '2026-11-22T00:00:00.000Z';
 
-function installFixture({ worker = 'present', reservation = 'created', savedToken = true, clients = false, dotEnv = '', bindingPhase = '', tokenAccepted = true, rotation, storageChange, legacyStorage = false, loggedOut = false, existingUrl = worker === 'present' && savedToken && !bindingPhase && !rotation ? 'https://cf-memory.test.workers.dev' : '' }: InstallFixtureOptions = {}) {
+function installFixture({ worker = 'present', reservation = 'created', savedToken = true, clients = false, dotEnv = '', bindingPhase = '', tokenAccepted = true, rotation, storageChange, legacyStorage = false, loggedOut = false, separateState = false, existingUrl = worker === 'present' && savedToken && !bindingPhase && !rotation ? 'https://cf-memory.test.workers.dev' : '' }: InstallFixtureOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cf-memory-install-'));
   try {
     const bin = join(root, 'bin');
@@ -96,12 +97,14 @@ function installFixture({ worker = 'present', reservation = 'created', savedToke
     copyFileSync('scripts/reserve-worker.mjs', join(root, 'scripts/reserve-worker.mjs'));
     symlinkSync(resolve('cf-memory-agent'), join(root, 'cf-memory-agent'), 'dir');
     symlinkSync(process.execPath, join(bin, 'node'));
-    const tokenFile = join(root, '.cf-memory.secrets');
+    const state = separateState ? join(root, 'deployment state') : root;
+    if (separateState) mkdirSync(state);
+    const tokenFile = join(state, '.cf-memory.secrets');
     const stagedTokenFile = `${tokenFile}.next`;
     const remoteTokenFile = join(root, 'remote-fixture-token');
     const originalToken = 'x'.repeat(32);
-    const claimFile = join(root, '.cf-memory.install-claim');
-    const bindingFile = join(root, '.cf-memory.deployment.json');
+    const claimFile = join(state, '.cf-memory.install-claim');
+    const bindingFile = join(state, '.cf-memory.deployment.json');
     if (dotEnv) writeFileSync(join(root, '.env'), dotEnv);
     if (savedToken) writeFileSync(tokenFile, `API_TOKEN=${originalToken}\n`, { mode: 0o600 });
     if (rotation === 'resume') {
@@ -215,6 +218,7 @@ function installFixture({ worker = 'present', reservation = 'created', savedToke
         WORKER: worker, TRACE: trace, RESERVATION: reservation, NODE_OPTIONS: `--import=${fetchMock}`, TOKEN_ACCEPTED: String(tokenAccepted),
         ROTATION: rotation ?? '', REMOTE_TOKEN_FILE: remoteTokenFile,
         ...(loggedOut ? { CI: 'true', LOGGED_OUT: 'true' } : {}),
+        ...(separateState ? { CF_MEMORY_INSTALL_DIR: state, CF_MEMORY_BUILD_GIT_SHA: 'abc123' } : {}),
       },
     });
     const calls = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line) as string[]);
@@ -223,6 +227,7 @@ function installFixture({ worker = 'present', reservation = 'created', savedToke
     const localToken = existsSync(tokenFile) ? readFileSync(tokenFile, 'utf8') : '';
     return {
       result, calls, deploy, tokenExists: existsSync(tokenFile), claimExists: existsSync(claimFile),
+      wroteCheckoutToken: existsSync(join(root, '.cf-memory.secrets')),
       staged: existsSync(stagedTokenFile), keptOriginalToken: localToken === `API_TOKEN=${originalToken}\n`,
       savedVerifiedToken: existsSync(remoteTokenFile) && localToken === `API_TOKEN=${readFileSync(remoteTokenFile, 'utf8')}\n`,
       binding: existsSync(bindingFile) ? JSON.parse(readFileSync(bindingFile, 'utf8')) : null,
@@ -305,6 +310,16 @@ it('deploys a new Worker with a token and preserves the existing secret on updat
   expect(update.calls.findIndex(args => args[2] === '/api/v1/whoami'))
     .toBeLessThan(update.calls.findIndex(args => args[0] === 'deploy'));
   expect(update.binding.phase).toBe('ready');
+});
+
+it('keeps npm deployment credentials in a separate writable directory', () => {
+  const f = installFixture({ worker: 'missing', savedToken: false, separateState: true });
+  expect(f.result.status, f.result.stderr).toBe(0);
+  expect(f.tokenExists).toBe(true);
+  expect(f.wroteCheckoutToken).toBe(false);
+  expect(f.deploy?.[2]).toMatch(/deployment state\/\.cf-memory\.secrets$/);
+  expect(f.deploy).toContain('BUILD_GIT_SHA:abc123');
+  expect(f.binding.phase).toBe('ready');
 });
 
 it('resumes its own reserved Worker before any version exists', () => {
