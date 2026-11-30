@@ -181,7 +181,8 @@ async function api(cfg: Config, method: string, path: string, body?: unknown): P
       body: requestBody,
     });
   } catch (e) {
-    throw new Error(`could not reach ${cfg.url} (${path}): ${e instanceof Error ? e.message : e} — set CF_MEMORY_URL=<url> or run 'login --url <url>' to change the target.`);
+    const next = process.env.CF_MEMORY_NPM_CONNECTION ? "run cf-memory connect --url URL to change the saved Worker" : "set CF_MEMORY_URL=<url> or run cf-memory login --url <url> to change the target";
+    throw new Error(`could not reach ${cfg.url} (${path}): ${e instanceof Error ? e.message : e} — ${next}.`);
   }
   let text: string;
   try {
@@ -198,7 +199,9 @@ async function api(cfg: Config, method: string, path: string, body?: unknown): P
   if (!res.ok) {
     const hint =
       res.status === 401
-        ? " — no valid API token. Pass your instance's token on standard input to `login --key-stdin`."
+        ? process.env.CF_MEMORY_NPM_CONNECTION
+          ? " — reconnect with cf-memory connect --url URL --token-file PATH using the current Worker token."
+          : " — no valid API token. Pass your instance's token on standard input to `login --key-stdin`."
         : res.status === 403
           ? " — your key lacks a scope this command needs (the error above names it: notes:write to write; commands that look a note up first, such as `note rm`, also need notes:read); use a key with that scope or self-host."
           : "";
@@ -388,11 +391,33 @@ async function readStdin(maxBytes = MAX_REQUEST_BYTES): Promise<string> {
   return Buffer.concat(chunks, size).toString("utf8");
 }
 
+const usage = `cf-memory memory commands\n  cf-memory login [--url <u>] [--key-stdin] [--handle <h>]  (token from stdin)
+  cf-memory whoami                         show identity + scopes + token status
+  cf-memory note new <slug> [--title t] [--tags a,b] [--scope s|--global]   (body from stdin)
+  cf-memory note get <slug>
+  cf-memory note rm <slug>
+  cf-memory note ls [--tag t] [--limit n]
+  cf-memory search <query> [--scope notes|skills|all] [--context c|--global]
+  cf-memory recall <query> [--budget n] [--context c|--global]
+  cf-memory links <slug>
+  cf-memory mem ls | mem set <label> <value> | mem append <label> <value> | mem replace <label> <find> <replace>
+  cf-memory skill new <slug> --desc <d> [--scope s|--global]    (instructions from stdin)
+  cf-memory skill ls | skill get <slug> | skill push <SKILL.md> | skill rm <slug>
+  cf-memory skill install <handle>/<slug> [--dir .claude/skills]
+  cf-memory audit [--limit n]              owner-only who/when/what log (admin)
+  cf-memory push [dir] [--namespaces]       upload Markdown files from dir (default: current directory)
+  cf-memory pull [dir]                      copy up to 200 visible notes to dir (default: garden)`;
+
 async function main() {
   // Two-word verbs take a sub-command; everything else is a one-word verb whose
   // first positional must NOT be swallowed into the dispatch key.
   const argv = process.argv.slice(2);
-  const cmd = argv[0] ?? "";
+  if (!argv.length || argv[0] === "help" || argv.includes("--help") || argv.includes("-h")) {
+    tightenConfigModes(); // Preserve owner-only permissions on existing legacy credentials.
+    console.log(usage);
+    return;
+  }
+  const cmd = argv[0];
   const TWO_WORD = new Set(["note", "mem", "skill", "keys"]);
   const isTwo = TWO_WORD.has(cmd);
   const key = isTwo ? `${cmd} ${argv[1] ?? ""}`.trim() : cmd;
@@ -439,7 +464,7 @@ async function main() {
         // login still works.
         try {
           const r = await api(cfg, "GET", "/api/v1/whoami");
-          if (r.token_status !== "active") console.error(`warning: key not active against ${cfg.url} (token_status=${r.token_status}); reads degrade to anonymous and writes will 401`);
+          if (r.token_status !== "active") console.error(`warning: key not active against ${cfg.url} (token_status=${r.token_status}); protected operations require a valid token`);
         } catch {
           /* offline: keep login usable without network */
         }
@@ -449,7 +474,7 @@ async function main() {
     case "whoami": {
       const r = await api(cfg, "GET", "/api/v1/whoami");
       console.log(`@${r.handle} (${r.actor}) scopes=[${r.scopes.join(",")}] token=${r.token_status}`);
-      if (r.token_status !== "active") console.error(`warning: token not active against ${cfg.url} (token_status=${r.token_status}); reads degrade to anonymous and writes will 401`);
+      if (r.token_status !== "active") console.error(`warning: token not active against ${cfg.url} (token_status=${r.token_status}); protected operations require a valid token`);
       break;
     }
     case "note new":
@@ -658,26 +683,11 @@ async function main() {
         writeTransferFile(dir, targets[i], `${fm}${note.body_md ?? ""}\n`);
       }
       console.log(`pulled ${r.notes.length} notes → ${dir}/`);
+      if (r.notes.length >= 200) console.error("Reached the 200-note listing limit. Older notes may be missing. For a full backup, follow https://github.com/24taro/cf-memory/tree/main/cf-memory-agent#back-up-and-restore-memory");
       break;
     }
     default:
-      console.log(`cf-memory — one substrate, two doors  (run: node --experimental-strip-types cli/cf-memory.ts <cmd>)
-usage:
-  cf-memory login [--url <u>] [--key-stdin] [--handle <h>]  (token from stdin)
-  cf-memory whoami                         show identity + scopes + token status
-  cf-memory note new <slug> [--title t] [--tags a,b] [--scope s|--global]   (body from stdin)
-  cf-memory note get <slug>
-  cf-memory note rm <slug>
-  cf-memory note ls [--tag t] [--limit n]
-  cf-memory search <query> [--scope notes|skills|all] [--context c|--global]
-  cf-memory recall <query> [--budget n] [--context c|--global]
-  cf-memory links <slug>
-  cf-memory mem ls | mem set <label> <value> | mem append <label> <value> | mem replace <label> <find> <replace>
-  cf-memory skill new <slug> --desc <d> [--scope s|--global]    (instructions from stdin)
-  cf-memory skill ls | skill get <slug> | skill push <SKILL.md> | skill rm <slug>
-  cf-memory skill install <handle>/<slug> [--dir .claude/skills]
-  cf-memory audit [--limit n]              owner-only who/when/what log (admin)
-  cf-memory push [dir] [--namespaces] | pull [dir]`);
+      throw new Error("Unknown memory command: " + key + ". Run cf-memory --help for available commands.");
   }
 }
 

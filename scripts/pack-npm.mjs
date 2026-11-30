@@ -14,7 +14,8 @@ const directories = ['src', 'migrations', 'migrations-logs', '.claude-plugin',
 const deploymentFiles = ['install.sh', 'wrangler.jsonc', 'package.json', 'package-lock.json', 'tsconfig.json',
   'scripts/register-claude-mcp.mjs', 'scripts/reserve-worker.mjs',
   'cf-memory-agent/plugin.json', 'cf-memory-agent/README.md'];
-const documents = ['LICENSE', 'README.md', 'README.ja.md', 'SECURITY.md', 'docs/TEAM-MODE.md', 'docs/WEB-ACCESS.md'];
+const documents = ['LICENSE', 'README.md', 'README.ja.md', 'SECURITY.md', 'cf-memory-agent/README.md',
+  'docs/TEAM-MODE.md', 'docs/WEB-ACCESS.md', 'docs/how-it-works.png', 'docs/how-it-works.ja.png'];
 const tracked = execFileSync('git', ['ls-files', '-z', '--', ...directories], { cwd: root, encoding: 'utf8' })
   .split('\0').filter(Boolean);
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();

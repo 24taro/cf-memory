@@ -475,7 +475,7 @@ app.get("/access/login", (c) => {
   return c.html(
     <Layout title="access denied">
       <h1>アクセスできません</h1>
-      <p class="muted">このインスタンスはオーナー専用です。許可されたアカウントで SSO ログインしてください。</p>
+      <p class="muted">このページを開くには Cloudflare Access でのログインが必要です。管理者に、使用するメールアドレスが許可されているか確認してください。</p>
     </Layout>,
     403,
   );
@@ -1545,7 +1545,7 @@ function adminDenied(c: Context<{ Bindings: Env; Variables: Vars }>) {
   return c.html(
     <Layout title="access denied">
       <h1>アクセスできません</h1>
-      <p class="muted">このインスタンスはオーナー専用です。許可された SSO アカウントでログインするか、admin スコープのキーでアクセスしてください</p>
+      <p class="muted">このページには管理者権限が必要です。管理者のアカウントでログインするか、admin スコープのキーでアクセスしてください。</p>
     </Layout>,
     403,
   );
@@ -1559,7 +1559,7 @@ function ownerOnlyDenied(c: Context<{ Bindings: Env; Variables: Vars }>) {
   return c.html(
     <Layout title="access denied">
       <h1>アクセスできません</h1>
-      <p class="muted">このページはオーナーのみ利用できます。</p>
+      <p class="muted">この操作に必要な権限がありません。対象のアカウントと、ログインに使ったアカウントを確認してください。</p>
     </Layout>,
     403,
   );
@@ -1608,7 +1608,7 @@ app.get('/capture/sessions', c => captureRead(c, async () => {
 }));
 app.get('/capture/events/:id', c => captureRead(c, async () => {
   const id = c.req.param('id'), detail = await c.var.services.capture.getMany(c.var.principal, { ids: [id] });
-  if (!detail.events.length) return c.html(<Layout title="原典を閲覧できません" sessionHandle={sessionHandle(c)}><h1>原典を閲覧できません</h1><p>存在しない、保持期限を過ぎた、または閲覧権限のない原典です。</p><a href="/capture">原典の検索へ</a></Layout>, 404);
+  if (!detail.events.length) return c.html(<Layout title="イベントを閲覧できません" sessionHandle={sessionHandle(c)}><h1>イベントを閲覧できません</h1><p>このイベントが見つからないか、保持期限を過ぎたか、閲覧権限がありません。</p><a href="/capture">イベントの検索へ</a></Layout>, 404);
   const around = await c.var.services.capture.timeline(c.var.principal, { anchor_event_id: id, before: 3, after: 3 });
   return c.html(<CaptureEventPage handle={sessionHandle(c)} event={detail.events[0]} around={around.events} />);
 }));

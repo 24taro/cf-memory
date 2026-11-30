@@ -85,7 +85,7 @@ describe('Capture HTTP/SSR privacy through the real authentication door', () => 
     await services.portability.importProvenance(alice, { kind: 'note', id: note.id, expected_content_hash: note.content_hash, expected_scope: note.scope, origin: { instance: eid(900), owner_id: 'source-owner', memory_id: 'source-memory' }, snapshots: [{ event_id: eid(901), source_session_id: eid(902), actor_id: 'source-actor', relation: 'derived_from', generated_by: 'unverified-agent', confidence: 0.99, rationale: '<b>imported reason</b>', created_at: 1000, source: { file_refs: ['src/private-import-web.ts'], tool_name: '<script>importAttack()</script>', occurred_at: 1000 } }] });
     const response = await get('/provenance/note/' + note.id, aliceToken), html = await response.text();
     expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toContain('no-store');
-    expect(html).toContain('importされたmetadata（未検証）'); expect(html).toContain('source-actor');
+    expect(html).toContain('インポートした出典情報'); expect(html).toContain('source-actor');
     expect(html).toContain('&lt;script&gt;importAttack()&lt;/script&gt;'); expect(html).toContain('&lt;b&gt;imported reason&lt;/b&gt;');
     expect(html).not.toContain('<script>importAttack()'); expect(html).not.toContain('href="/capture/events/'); expect(html).not.toContain('href="/capture/sessions/');
     await db.prepare('UPDATE notes SET shared=1 WHERE id=?').bind(note.id).run();
@@ -110,8 +110,8 @@ describe('Capture HTTP/SSR privacy through the real authentication door', () => 
   });
   it('health is usable, caller-private and truthful about configured infrastructure', async () => {
     const response = await get('/agent-health', aliceToken), aliceHtml = await response.text();
-    expect(aliceHtml).toContain('要確認'); expect(aliceHtml).toContain('送信待ち'); expect(aliceHtml).toContain('recover --session DIGEST'); expect(aliceHtml).toContain('required_schema_version');
-    expect(aliceHtml).toContain('会話ログ（cf-memory-logs）'); expect(aliceHtml).toContain('未設定（LOGS binding なし）'); expect(aliceHtml).not.toContain('Vectorize'); expect(aliceHtml).not.toContain('at_test_');
+    expect(aliceHtml).toContain('要確認'); expect(aliceHtml).toContain('送信待ち'); expect(aliceHtml).toContain('npx cf-memory doctor'); expect(aliceHtml).not.toContain('recover --session'); expect(aliceHtml).toContain('required_schema_version');
+    expect(aliceHtml).toContain('会話ログ（LOGS）'); expect(aliceHtml).toContain('未設定（LOGS binding なし）'); expect(aliceHtml).not.toContain('Vectorize'); expect(aliceHtml).not.toContain('at_test_');
     const nonce = response.headers.get('content-security-policy')!.match(/'nonce-([^']+)'/)![1];
     expect(aliceHtml).toContain(`<script nonce="${nonce}">`); expect(aliceHtml).toContain('自動更新（30秒');
     expect(aliceHtml).not.toContain('id="agent-refresh" type="checkbox" checked');
@@ -120,7 +120,7 @@ describe('Capture HTTP/SSR privacy through the real authentication door', () => 
   it('provider recovery counts and retry time are escaped and visible only to the reporting owner', async () => {
     await services.capture.heartbeat(alice,{client_id:eid(102),status:{ok:true,distill_enabled:true,provider_attempts:{blocked:2,waiting:1,in_flight:0,cooldowns:1,invalid:0,next_retry_at:Date.parse('2026-10-07T06:00:00Z')}}});
     const html=await (await get('/agent-health',aliceToken)).text();
-    expect(html).toContain('復旧操作が必要');expect(html).toContain('2026-10-07 06:00:00 UTC');expect(html).toContain('--retry-model');expect(html).toContain('API料金');
+    expect(html).toContain('復旧操作が必要');expect(html).toContain('2026-10-07 06:00:00 UTC');expect(html).toContain('現在読めるイベント');expect(html).not.toContain('--retry-model');expect(html).not.toContain('原典は保持されています');
     const bobHtml=await (await get('/agent-health',bobToken)).text();expect(bobHtml).not.toContain('復旧操作が必要');
     await services.capture.heartbeat(alice,{client_id:eid(102),status:{provider_attempts:{blocked:'<script>attemptAttack()</script>',next_retry_at:'<img src=x onerror=attemptAttack()>'}}});
     const bad=await (await get('/agent-health',aliceToken)).text();expect(bad).not.toContain('attemptAttack');

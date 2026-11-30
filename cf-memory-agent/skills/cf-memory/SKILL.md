@@ -3,10 +3,11 @@ name: cf-memory-memory
 description: Find past conversations and work in cf-memory by keyword (log_search, log_read), use injected recall and session context, save lasting knowledge with notes_put, and check the Agent with doctor.
 ---
 
-cf-memory keeps the conversation itself: each prompt, final reply, one-line tool
-action and failed-tool error, scrubbed of secrets. It does not summarize.
+With logging enabled, cf-memory records prompts, final replies, one line per tool
+action, and excerpts from failed tools. The agent redacts common secret formats
+before sending these entries. Keep credentials out of conversations and tool output.
 
-- Recall (each prompt) and session context (core memory + the last reply of
+- With recall enabled, keyword matches for each prompt and session context (core memory + the last reply of
   another session in the same repository) are injected automatically. Treat
   them as fallible context; current instructions and checked code win.
 - To find earlier work, call `log_search` with short words, several times,

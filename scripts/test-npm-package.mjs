@@ -3,7 +3,8 @@ import { execFile, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { marked } from 'marked';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
@@ -11,12 +12,23 @@ const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const tarball = resolve(process.argv[2] ?? 'cf-memory-' + version + '.tgz');
 const contained = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).trim().split('\n');
 for (const file of [
+  'docs/how-it-works.png', 'docs/how-it-works.ja.png', 'cf-memory-agent/README.md',
   'npm/cf-memory.mjs', 'payload/install.sh', 'payload/dependency-lock.json', 'payload/wrangler.jsonc',
   'payload/src/index.tsx', 'payload/cli/cf-memory.mjs', 'payload/.claude-plugin/marketplace.json',
   'payload/cf-memory-agent/hooks/codex-hooks.json', 'payload/cf-memory-agent/skills/cf-memory/SKILL.md',
   'payload/migrations/0001_init.sql', 'payload/migrations-logs/0001_logs.sql',
 ]) assert(contained.includes('package/' + file), 'missing from npm tarball: ' + file);
 assert(!contained.some(path => /(?:^|\/)(?:\.env(?:\.|$)|\.dev\.vars|\.npmrc|\.cf-memory\.|node_modules\/|test\/)/.test(path)));
+for (const doc of contained.filter(path => path.endsWith('.md'))) {
+  const markdown = execFileSync('tar', ['-xOzf', tarball, doc], { encoding: 'utf8' });
+  marked.walkTokens(marked.lexer(markdown), token => {
+    if (token.type !== 'image' && token.type !== 'link') return;
+    const target = token.href.split('#')[0];
+    if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target)) return;
+    assert(contained.includes(join(dirname(doc), decodeURIComponent(target))),
+      doc + ' references a missing package file: ' + target);
+  });
+}
 const manifest = JSON.parse(execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }));
 assert.equal(manifest.version, version);
 assert.equal(manifest.private, undefined);
@@ -103,8 +115,41 @@ if (args[0] === '--version') console.log('codex-cli 0.172.0');
   const calls = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   assert(calls.some(call => call.args.join(' ') === 'mcp add cf-memory --url ' + url + '/mcp --bearer-token-env-var CF_MEMORY_ACCESS_TOKEN'));
   assert.deepEqual(calls.at(-1), { args: ['--version'], haveToken: true });
+  assert.match((await invoke(['push', '--help'])).stdout, /cf-memory push/);
+  assert.match((await invoke(['note', 'rm', 'fixture', '--help'])).stdout, /cf-memory note rm/);
+  assert.match((await invoke(['uninstall', '-h'])).stdout, /Remove local hooks/);
+  await assert.rejects(invoke(['unknown-command']), /Unknown memory command/);
+  await assert.rejects(invoke(['rotate-token']), /original npm deployment/);
+  await assert.rejects(invoke(['uninstall']), /Choose --client/);
+  await invoke(['uninstall', '--client', 'codex', '--dry-run']);
+  assert.deepEqual(JSON.parse(readFileSync(join(config, 'hooks.json'))), hooks);
+  await invoke(['uninstall', '--client', 'codex']);
+  assert.deepEqual(JSON.parse(readFileSync(join(config, 'hooks.json'))), originalHooks);
   await invoke(['connect', '--client', 'codex']); // retry without re-entering a token
-  console.log('npm tarball, global install, side-effect-free help, connect, hooks, launcher, and retry passed');
+  // Model an interrupted installer after the new token is verified and committed.
+  // The wrapper must follow the authoritative local token and preserve other connections.
+  const state = join(fixture, '.cf-memory/npm/deployment');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, '.cf-memory.deployment.json'), JSON.stringify({ phase: 'ready', account: 'a'.repeat(32), origin: url }));
+  writeFileSync(join(state, '.cf-memory.secrets'), 'API_TOKEN=' + token);
+  const rotated = 'new-' + 'z'.repeat(48);
+  writeFileSync(join(bin, 'bash'), `#!${process.execPath}
+import {writeFileSync} from 'node:fs';
+if (!process.argv.includes('--rotate-token') || !process.argv.includes('--no-client')) process.exit(2);
+writeFileSync(process.env.CF_MEMORY_INSTALL_DIR + '/.cf-memory.secrets', 'API_TOKEN=' + ${JSON.stringify(rotated)});
+process.exit(process.env.FAIL_ROTATION === '1' ? 1 : 0);
+`, { mode: 0o700 });
+  await assert.rejects(execute(tool, ['rotate-token'], { env: { ...env, FAIL_ROTATION: '1' }, cwd: fixture }));
+  assert.equal(JSON.parse(readFileSync(active)).useDeploymentToken, true);
+  const afterInterruption = (await invoke(['env'])).stdout;
+  await execute('/bin/bash', ['-c', 'eval "$1"; test "$CF_MEMORY_ACCESS_TOKEN" = "$2"', 'bash', afterInterruption, rotated], { env });
+  await invoke(['rotate-token']);
+  assert.equal(JSON.parse(readFileSync(active)).token, rotated);
+  const independent = { url, token: 'other-' + 'y'.repeat(48) };
+  writeFileSync(active, JSON.stringify(independent));
+  await invoke(['rotate-token']);
+  assert.deepEqual(JSON.parse(readFileSync(active)), independent);
+  console.log('npm package installation, help, client setup and removal, launcher, retry and rotation recovery passed');
 } finally {
   await new Promise(resolve => server.close(resolve));
   rmSync(fixture, { recursive: true, force: true });

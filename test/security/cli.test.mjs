@@ -102,6 +102,24 @@ async function pullThenPush(name, notes) {
   } finally { await srv.close(); }
 }
 
+describe("CLI command help", () => {
+  it("shows help before accessing files or sending requests, and rejects unknown commands", async () => {
+    const s = scratch("command-help"), srv = await stub();
+    try {
+      writeFileSync(join(s.work, "example.md"), "fixture");
+      const options = { cwd: s.work, env: serverEnv(s, srv) };
+      for (const args of [["push", "--help"], ["note", "rm", "example", "-h"], ["pull", "--help"]]) {
+        const result = await runCli(args, options);
+        expect(result.code).toBe(0);
+        expect(result.stdout).toContain("cf-memory push");
+      }
+      expect(srv.requests).toHaveLength(0);
+      expect(existsSync(join(s.work, "garden"))).toBe(false);
+      expect((await runCli(["unknown-command"], options)).code).not.toBe(0);
+    } finally { await srv.close(); }
+  });
+});
+
 describe("CLI transfer limits and private output", () => {
   it("does not read more server data than the CLI response limit", async () => {
     const s = scratch("response-size"), srv = await stub({ responseLength: 64 * 1024 * 1024 + 1 });

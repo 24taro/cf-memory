@@ -42,6 +42,7 @@ async function legacyRecallHooks(claudeDir) {
 
 export async function doctor({ env = process.env, fetcher = fetch, refresh = false, versions = true } = {}) {
   const home = agentHome(env);
+  const operator = env.CF_MEMORY_NPM_CLI === '1' ? 'npx cf-memory' : 'node cf-memory-agent/scripts/agent.mjs';
   const settings = loadSettings(env, home);
   const report = {
     ok: false,
@@ -122,13 +123,13 @@ export async function doctor({ env = process.env, fetcher = fetch, refresh = fal
     if (rejected.entries > 0 || health.rejected_dropped_total > 0) {
       report.warnings.push(client + ': the server refused ' + (rejected.entries ?? 0) + ' entries (kept in ' + rejectedFile(home, client) + ')' +
         (health.rejected_dropped_total > 0 ? ' and ' + health.rejected_dropped_total + ' more were dropped (file full)' : '') + '; to send them again' +
-        (rejecting ? ', once the server accepts entries again' : '') + ': agent.mjs replay-rejected --client ' + client);
+        (rejecting ? ', once the server accepts entries again' : '') + ': ' + operator + ' replay-rejected --client ' + client);
     }
     // Held entries are kept and never sent on their own. Each group gets the
     // command that fits it; none of them sends entries to an account that is
     // not known to have queued them without the operator selecting them.
     for (const group of groups) {
-      const replay = 'agent.mjs replay-held --client ' + client + ' --origin ' + (group.origin ?? 'none');
+      const replay = operator + ' replay-held --client ' + client + ' --origin ' + (group.origin ?? 'none');
       const what = client + ': ' + group.entries + ' held entries (in ' + heldFile(home, client) + ', ' + iso(group.oldest) + ' to ' + iso(group.newest) + ') ';
       if (group.state === 'account' && group.origin === current.origin && group.account === current.account) {
         report.problems.push(what + 'were queued by the account now configured and are not sent until they are queued again: ' + replay + ' --account ' + group.account);
@@ -149,14 +150,21 @@ export async function doctor({ env = process.env, fetcher = fetch, refresh = fal
     // Over SPOOL_ACTION_CAP_BYTES waiting, new `action` entries are not queued.
     if (Number.isFinite(health.spool_dropped_at) && Date.now() - health.spool_dropped_at < DROPPED_RECENT_MS) {
       report.warnings.push(client + ': the spool passed ' + Math.round(SPOOL_ACTION_CAP_BYTES / 1048576) + ' MB of undelivered entries, so ' + (health.spool_dropped_total ?? 'some') +
-        ' action entries were dropped (last at ' + iso(health.spool_dropped_at) + '; prompts, replies and errors are kept); see last_flush and last_error for why it is not delivered, then: agent.mjs flush --client ' + client);
+        ' action entries were dropped (last at ' + iso(health.spool_dropped_at) + '; prompts, replies and errors are kept); see last_flush and last_error for why it is not delivered, then: ' + operator + ' flush --client ' + client);
     }
   }
   report.clients['claude-code'].installed = { plugin: 'cf-memory-agent@cf-memory', version: await claudeInstalledVersion(paths.claudeDir) };
   report.clients.codex.installed = await codexInstalled(paths);
+  const hasClaude = Boolean(report.clients['claude-code'].installed.version);
+  const hasCodex = report.clients.codex.installed.cf_memory_handlers > 0;
+  report.hooks = { claude_registered: hasClaude, codex_registered: hasCodex, codex_approval: 'check /hooks in Codex' };
+  if (!hasClaude && !hasCodex) {
+    const next = env.CF_MEMORY_NPM_CLI === '1' ? 'Run npx cf-memory connect to install hooks.' : 'Run the Agent installer for your client.';
+    (env.CF_MEMORY_NPM_CLI === '1' ? report.problems : report.warnings).push('No cf-memory hooks are registered. ' + next);
+  }
   if (paths.error) report.warnings.push(paths.error);
   const legacy = await legacyRecallHooks(paths.claudeDir);
-  if (legacy.removed) report.warnings.push(legacy.file + ' still runs the old cf-memory-recall.sh hook (' + legacy.removed + '): recall is injected twice; agent.mjs install --client claude-code removes it');
+  if (legacy.removed) report.warnings.push(legacy.file + ' still runs the old cf-memory-recall.sh hook (' + legacy.removed + '): recall is injected twice; reinstall the cf-memory Claude Code hooks to remove the older hook');
   report.ok = report.auth.reachable && !Object.values(report.clients).some(client => client.flush_failing) && !settings.config_error && !report.problems.length;
   return report;
 }

@@ -1,6 +1,6 @@
 {
   "name": "cf-memory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "A self-hostable memory layer for AI agents and the humans operating them — one Cloudflare-native notes+skills store with a human web garden and an MCP/REST/CLI agent door.",
   "type": "module",

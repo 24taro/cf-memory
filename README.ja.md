@@ -2,10 +2,9 @@
 
 [![CI](https://github.com/24taro/cf-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/24taro/cf-memory/actions/workflows/ci.yml) · [MIT License](LICENSE)
 
-**Claude Code と Codex の記憶を、自分の Cloudflare アカウントに。**
-新しいセッションで昨日の判断を引き継ぎ、根拠となった会話を検索し、残したい知識をノートにできます。
+**別のPCでも、Claude CodeやCodexで前回の続きから作業できます。** 2台を同じcf-memoryにつなぎ、同じGitリモートを使う作業ディレクトリで新しいセッションを開くと、前回の最後の回答を引き継げます。フックを有効にすると、質問を書くたびにノートとスキルをキーワードで検索し、見つかった記憶を回答前に渡します。
 
-[導入](#導入) · [仕組み](#仕組み) · [データの置き場所](#データの置き場所) · [English](README.md)
+[導入](README.ja.md#導入) · [仕組み](README.ja.md#仕組み) · [データの置き場所](README.ja.md#データの置き場所) · [English](README.md)
 
 | やりたいこと | cf-memory の動き |
 | --- | --- |
@@ -28,13 +27,13 @@ npm install -g cf-memory
 cf-memory setup
 ```
 
-グローバルに入れずに始めるなら `npx cf-memory setup` でも動きます。npm インストールだけでは Cloudflare やクライアントの設定は変わりません。
+グローバルにインストールせずに始めるには `npx cf-memory setup` を使います。その場合、以降の `cf-memory` コマンドにも先頭に `npx` を付けてください。Cloudflare へのデプロイとクライアントの設定は、セットアップを実行したときに始まります。
 
-- **初めて使うPC**。セットアップで「Deploy on my Cloudflare account」を選びます。R2 を有効にした Workers Paid プラン、`workers.dev` サブドメイン、Bash、OpenSSL、curl が必要です。Cloudflare のログインを承認すると、自分のアカウントに Worker、2つの D1、R2 を用意します。アカウントが複数ある場合は、案内に沿って [Cloudflare アカウント ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/#copy-your-account-id) を入力します。
-- **2台目のPC**。「Connect this computer to an existing Worker」を選び、最初のPCで発行した Worker URL と API トークンを入力します。トークンの入力は画面に出ません。新しくデプロイする必要はありません。前のPCで npm からデプロイした場合、トークンは `~/.cf-memory/npm/deployment/.cf-memory.secrets` にあります。
-- **セットアップが終わったら**。Claude Code は再起動します。Codex は `cf-memory codex` で開き、`/hooks` で cf-memory のフックを承認します。`npx` で始めた場合は `npx cf-memory codex` です。普段の起動コマンドを使うなら、シェルで `eval "$(cf-memory env)"` を実行します。接続とフックの診断は `cf-memory doctor` で確認できます。
+- **新しく Worker を作る場合**は「Deploy on my Cloudflare account」を選びます。手元のPCに Bash、OpenSSL、curl、Cloudflare に Workers Paid プランが必要です。R2 が未設定なら、ダッシュボードの **Storage & databases → R2 → Overview** で利用を申し込みます。**Workers & Pages** では `workers.dev` サブドメインを設定します。セットアップ中に Cloudflare のログインを承認し、アカウントが複数あれば導入先のアカウント ID を入力してください。Worker、2つの D1 データベース、R2 バケットが作成されます。[R2 の利用開始手順](https://developers.cloudflare.com/r2/get-started/) · [サブドメインの設定](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/#configure-workersdev) · [アカウント ID の確認](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/#copy-your-account-id)
+- **別のPCを既存の Worker に接続する場合**は「Connect this computer to an existing Worker」を選びます。導入時に **Server** と表示された URL を入力します。所有者の API トークンは安全な方法で移し、入力内容が表示されない欄に貼り付けてください。npm でデプロイしたPCでは、URL は `~/.cf-memory/npm/deployment/.cf-memory.deployment.json` の `origin`、トークンは同じディレクトリの `.cf-memory.secrets` にあります。Git 版で作成した Worker にも接続できます。
+- **接続したクライアントを起動します。** Claude Code は再起動してください。Codex は `cf-memory codex`（npx 版は `npx cf-memory codex`）で起動し、`/hooks` で cf-memory のフックを承認します。普段どおり `codex` と入力して起動する場合は、先にシェルで `eval "$(cf-memory env)"`（npx 版は `eval "$(npx cf-memory env)"`）を実行してください。
 
-Worker だけを用意するには `cf-memory deploy` を使います。npm で作った Worker を更新する場合は `npm install -g cf-memory@latest`、`cf-memory deploy` の順に実行します。元のデプロイを確認してから更新し、状態は `~/.cf-memory/npm/deployment` に残ります。クライアントを更新するときは `cf-memory connect` を再実行してください。Git 版で導入済みの Worker には `cf-memory connect` で接続できます。Claude Code が古いチェックアウトを参照している場合は、Claude Code のマーケットプレイスでその登録を確認してから npm 版に切り替えます。
+Worker だけを導入するには `cf-memory deploy` を使います。npm 版の Worker を更新するときは、デプロイしたPCで `npm install -g cf-memory@latest`、`cf-memory deploy` の順に実行します。npx 版は `npx cf-memory@latest deploy` です。更新時や中断した導入を再開するときは、同じPCの `~/.cf-memory/npm/deployment` を残してください。各PCのフックは `cf-memory connect`（npx 版は `npx cf-memory@latest connect`）で更新します。Git 版から切り替える場合は、Claude Code のマーケットプレイスに古いチェックアウトが登録されていないか確認してください。
 
 ### Git から導入する
 
@@ -71,15 +70,11 @@ Git リポジトリで Claude Code または Codex を開き、2つのセッシ�
 
 最初の回答が終わったらセッションを閉じ、同じリポジトリで次のセッションを開きます。開始時のフックが前回の回答を渡すので、エージェントは **青いランタン** と答えられます。同じインスタンスに接続していれば、使用するクライアントを切り替えても引き継げます。
 
-名前が想起されない場合は、cf-memory のチェックアウトで接続とフックの状態を確認します。
-
-```bash
-node cf-memory-agent/scripts/agent.mjs doctor
-```
+前回の名前が出てこないときは `cf-memory doctor`（npx 版は `npx cf-memory doctor`）を実行してください。Git 版では、チェックアウト内で `node cf-memory-agent/scripts/agent.mjs doctor` を実行します。`auth.reachable` でサーバーに接続できているか、`clients` で使っているクライアントのフックが登録されているかを確認します。Codex ではさらに `/hooks` で承認状態を確かめ、上の2セッションの手順でもう一度試します。
 
 さらに前の会話は `log_search` で「青いランタン」のようなキーワードを検索します。今後の質問でも参照したい決定事項は、ノートに保存しておくと想起の対象になります。
 
-### 更新する・初回導入を再開する
+### Git 版を更新する・中断した導入を再開する
 
 最新の変更を同じチェックアウトに取り込み、`./install.sh` をもう一度実行します。`.cf-memory.secrets` にはトークン、`.cf-memory.deployment.json` には Worker、2つの D1 の ID、R2 バケットの名前、管轄、作成日時を保存します。インストーラーは Worker 更新前とデータベース移行前に、保存先を照合します。
 
@@ -99,23 +94,15 @@ node cf-memory-agent/scripts/agent.mjs doctor
 2. **想起**。プロンプトのたびにノートとスキルをキーワードで探し、関連する情報を渡します。セッション開始時にはコアメモリと、同じリポジトリの前回セッションの最後の回答を渡します。
 3. **検索**。もっと前の文脈が要るとき、エージェントは残した会話そのものを探します（`log_search`、`log_read`）。後からも使う決定事項はノートに保存できます（`notes_put`）。
 
-```mermaid
-flowchart LR
-  A[Claude Code / Codex] -- フックで記録 --> P[cf-memory agent]
-  P -- log_append --> W[Worker]
-  W --> L[(D1 会話ログ)]
-  W --> N[(D1 ノート・スキル・コアメモリ)]
-  W --> R[(R2 スキルの添付ファイル)]
-  A -- MCPで想起・検索・保存 --> W
-```
+![フックが会話の記録と検索をWorkerに依頼し、関連ノートが回答前にクライアントへ戻ります。会話ログと記憶はD1、スキルの添付ファイルはR2に保存します。](docs/how-it-works.ja.png)
 
-検索はキーワードのみです。SQLite FTS5 の trigram 索引を使い、1〜2 文字の語は部分一致で補います。日本語と英語の両方で動きます。
+検索はキーワードのみです。SQLite FTS5 の trigram 索引を使い、1〜2 文字の語は部分一致で補います。日本語と英語の両方で動きます。複数のノートが一致したときは、閲覧回数、ノートの成熟度、最終更新日も順位に影響します。古いノートの順位が下がっても、後から検索できます。判断が変わったときは、ノートを更新するか、どのノートが古い判断を置き換えたかを記録できます。
 
 ## データの置き場所
 
 フックは会話データを自分の Worker に送信します。会話データは自分の Cloudflare アカウントの D1 に、スキルの添付ファイルは R2 に保存されます。想起したテキストはクライアントのコンテキストに入り、そのクライアントのモデルとデータの設定に従います。Web 画面は Google Fonts を読み込み、ノート内に外部画像があればその配信元にも接続します。
 
-インストーラーは API トークンをこのチェックアウトの `.cf-memory.secrets`（権限 `0600`、Git の対象外）に保存します。Claude Code を接続する場合は、ユーザーの MCP 設定（既定は `~/.claude.json`、`CLAUDE_CONFIG_DIR` を設定した場合はその中の `.claude.json`）の Authorization ヘッダーにも保存します。どちらのファイルも非公開で扱ってください。
+npm で接続した各PCには、所有者の API トークンが `~/.cf-memory/npm/connection.json` に保存されます。デプロイしたPCには `.cf-memory.secrets` にもトークンが残ります。保存先は npm 版では `~/.cf-memory/npm/deployment/`、Git 版ではチェックアウトの直下です。Claude Code の接続先に設定したトークンは、ユーザーの MCP 設定（既定は `~/.claude.json`、`CLAUDE_CONFIG_DIR` を設定している場合はその中の `.claude.json`）にも保存されます。これらのファイルは非公開で扱ってください。[所有者トークンの交換手順](SECURITY.md#rotate-the-owner-token)
 
 ### 会話ログを削除する
 
@@ -123,7 +110,7 @@ flowchart LR
 
 会話ログとは別に、クライアントが Capture API に送った原典イベントは、既定で受信から7日間保持します。期限切れになった原典は読み取り対象から外れ、日次処理で削除されます。保存済みの来歴は残ります。
 
-1. 作業中は接続済みのクライアントを終了し、ローカルキューの `~/.cf-memory/v3/spool/`（または `$CF_MEMORY_AGENT_HOME/spool/`）を確認します。このプロファイルの両クライアントについて、送信待ち・保留・拒否済みのログをすべて破棄する場合は、再起動前に `spool` ディレクトリを削除してください。送信待ちのログが残っていると、再びアップロードされることがあります。新規記録と送信を止めるには `CF_MEMORY_LOG_ENABLED=false` を設定します。
+1. 作業中は接続済みのクライアントを終了し、ローカルキューの `~/.cf-memory/v3/spool/`（または `$CF_MEMORY_AGENT_HOME/spool/`）を確認します。このプロファイルの両クライアントについて、送信待ち・保留・拒否済みのログをすべて破棄する場合は、再起動前に `spool` ディレクトリを削除してください。送信待ちのログが残っていると、再びアップロードされることがあります。会話の記録とログの送信を止めるには `CF_MEMORY_LOG_ENABLED=false` を設定します。自動想起が有効な間は、プロンプトから取り出した検索用テキストを Worker に送ります。こちらも止めるには `CF_MEMORY_RECALL_ENABLED=false` を設定してください。各クライアントの環境変数、またはプロファイルの設定ファイル（既定は `~/.cf-memory/v3/config.json`）で指定できます。
 2. `log_search` で対象のエントリIDを確認します。Cloudflare で `LOGS` バインディングの D1 データベース（既定は `cf-memory-logs`）のコンソールを開き、先に `SELECT` を実行します。`123` を確認した行IDに置き換えてから `DELETE` を実行してください。検索インデックスからも該当行が削除されます。
 
    ```sql
@@ -140,19 +127,16 @@ Workers Paid プランを使用します。利用量は、リクエスト数、D
 
 ## アンインストール
 
-導入したクライアントのコマンドを実行して、エージェントの接続を解除します。
+クライアントを終了し、接続を解除するPCでフックと MCP 登録を順に外します。npm 版の `cf-memory uninstall` は 0.2.1 以降で使えます。
 
-```bash
-node cf-memory-agent/scripts/agent.mjs uninstall --client claude-code
-claude mcp remove cf-memory --scope user
+| クライアント | npm 版でフックを外す（npx 版は先頭に `npx`） | Git 版でフックを外す（チェックアウト内で実行） | MCP 登録を外す |
+| --- | --- | --- | --- |
+| Claude Code | `cf-memory uninstall --client claude-code` | `node cf-memory-agent/scripts/agent.mjs uninstall --client claude-code` | `claude mcp remove cf-memory --scope user` |
+| Codex | `cf-memory uninstall --client codex` | `node cf-memory-agent/scripts/agent.mjs uninstall --client codex` | `codex mcp remove cf-memory` |
 
-node cf-memory-agent/scripts/agent.mjs uninstall --client codex
-codex mcp remove cf-memory
-```
+Codex 用の `export` 行や `cf-memory env` の呼び出しをシェルの設定に追加した場合は、その行を削除して新しいシェルを開きます。このPCの全クライアントを切り離したら、`~/.cf-memory/npm/connection.json` を削除して npm 版に保存したトークンを消します。グローバルに入れたパッケージは `npm uninstall -g cf-memory` で削除します。ローカルの送信待ちログと診断データは、既定では `~/.cf-memory/v3` に残ります。
 
-Codex の場合は、シェルの設定ファイルから `CF_MEMORY_MCP_URL` と `CF_MEMORY_ACCESS_TOKEN` の `export` 行も削除し、新しいシェルを開いてください。ローカルの送信待ちログと診断データは `~/.cf-memory/v3` に残ります。
-
-Cloudflare 上のインスタンスを削除するには、導入時のアカウントを開き、`.cf-memory.deployment.json` に記録されたアカウントと Worker 名を照合してから Worker を削除します。データも削除する場合は、同じファイルにある2つの D1 の ID と R2 バケットを照合して、各データベースを削除し、バケットを空にしてから削除します。Cloudflare Access や独自ドメインを作成していれば関連する設定を片付け、最後にチェックアウトの `.cf-memory.secrets` と `.cf-memory.deployment.json` を削除します。
+**Cloudflare 上のインスタンスを削除する場合**は、接続しているすべてのPCがその Worker を使えなくなります。導入先のアカウントを開き、Worker 名、2つの D1 の ID、R2 バケットを `.cf-memory.deployment.json` で照合してください。このファイルは npm 版なら `~/.cf-memory/npm/deployment/`、Git 版ならチェックアウト直下にあります。Worker を削除し、データも消す場合は両方の D1 を削除して R2 バケットを空にしてから削除します。このインスタンス用に作成した Access アプリケーションや独自ドメインの設定も片付けます。Worker を使い続ける間はデプロイ情報と `.cf-memory.secrets` を手元に保管し、運用を終えた時点で削除してください。
 
 ## そのほか
 
