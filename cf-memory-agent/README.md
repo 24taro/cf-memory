@@ -30,8 +30,9 @@ Entries: `{ id, session_id, client, repo, ts, kind, text }`.
   the directory name plus a hash of its full path. `session_context` uses the same `repo` and
   `session_id` as the entries. Logs recorded under the earlier keys remain available through
   `log_search` and `log_sessions`. Automatic handoff uses replies recorded with the current key.
-- Everything passes `scrubText` and the free-text secret scrubber (`パスワードは xxxx`,
-  `password is xxxx`, `pw: xxxx`, `暗証番号 1234`) before it is written anywhere.
+- Before writing log entries to the local queue, the agent redacts common secret
+  formats, including values labeled `パスワードは`, `password is`, `pw:`, or
+  `暗証番号`. Other formats can remain in the saved text.
 - A tool call whose input names a credential file (`DEFAULT_DENY_PATHS`: `.env`, `.env.*`, `*.pem`,
   `*.key`, `credentials*`, `secrets*`, plus `*.env`, `.dev.vars`, `*.tfvars`, `.netrc`, `.pgpass`,
   `.npmrc`, `.git-credentials`, SSH private keys, gcloud/gh credential files, …; also through shell
@@ -196,6 +197,13 @@ Environment first, then `~/.cf-memory/v3/config.json`:
 
 ## Commands
 
+On the computer that runs the hooks, use `cf-memory doctor` to check the local
+queue and connection. With npx, use `npx cf-memory doctor`. The npm CLI also
+exposes `flush`, `replay-held`, and `replay-rejected` with the same selection
+flags as the Git commands below.
+
+From the root of a Git checkout:
+
 ```bash
 node cf-memory-agent/scripts/agent.mjs doctor            # JSON: versions, auth, spool, last flush/error, settings
 node cf-memory-agent/scripts/agent.mjs flush             # send the spool now (30 s budget; recorded as the hooks record it)
@@ -230,18 +238,42 @@ node cf-memory-agent/scripts/agent.mjs replay-held [--client claude-code|codex] 
 
 ## Back up and restore memory
 
-From the cf-memory checkout, use the same credentials as the hooks. Export
-your notes, skills, attachments, core blocks, and their stored provenance to a
-new file outside the repository. The archive is readable JSON and the tool
+The backup tool runs from a Git checkout, including when you installed cf-memory
+with npm or npx. If you do not have a checkout, run:
+
+```bash
+git clone https://github.com/24taro/cf-memory.git
+cd cf-memory
+```
+
+For an npm or npx installation, open a shell on the computer connected to the
+**source** Worker. Run npx from its connection directory so npm resolves the
+published CLI. The outer shell stays in the Git checkout:
+
+```bash
+connection_exports=$(cd "$HOME/.cf-memory/npm" && npx cf-memory env) && eval "$connection_exports"
+printf '%s\n' "$CF_MEMORY_MCP_URL"
+```
+
+Check that the URL is the source Worker's `/mcp` endpoint. If either command
+reports an error or the URL is unexpected, correct the connection before
+exporting. Git installations can use the MCP credentials already used by their
+hooks. The tool reads `CF_MEMORY_MCP_URL` and `CF_MEMORY_ACCESS_TOKEN` together
+when you supply them through the environment.
+
+Export your notes, skills, attachments, core blocks and their source records to
+a new file outside the repository. The archive is readable JSON; the tool
 creates it with owner-only permissions.
 
 ```bash
 node cf-memory-agent/scripts/portability.mjs export ~/cf-memory-backup.json
 ```
 
-Switch to the destination instance's credentials before running the preview.
-Review the plan, then apply it. Restored notes and skills are private. Add
-`--include-core` to both commands when you also want to restore core blocks.
+To restore on another Worker, transfer the archive privately to a computer
+connected to the **destination**. Use a checkout there and repeat the connection
+step in a fresh shell. Check the destination URL before running the preview.
+Review the plan before running the command with `--apply`. Restored notes and
+skills are private. Add `--include-core` to both commands to restore core blocks.
 The conversation log stays in its own D1 database.
 
 ```bash

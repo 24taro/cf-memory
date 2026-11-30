@@ -13,6 +13,12 @@ another Worker in the same Cloudflare account.
 
 ## Configuration
 
+Work in the Git checkout that manages the Worker. To customize an existing npm
+deployment, follow [Manage an npm deployment from Git](WEB-ACCESS.md#manage-an-npm-deployment-from-git).
+Add the following values to the existing `vars` section in `wrangler.jsonc`,
+and add the `AUTH` service binding to the top-level `services` array. Replace
+the example URLs and Worker name with your own.
+
 ```jsonc
 "vars": {
   "AUTH_ISSUER": "https://auth.example.com",
@@ -21,7 +27,10 @@ another Worker in the same Cloudflare account.
 "services": [{ "binding": "AUTH", "service": "<your authorization Worker>" }]
 ```
 
-and the secret `INTROSPECTION_SECRET` (32 characters or more).
+Set `INTROSPECTION_SECRET` as a Worker **secret** in the original Cloudflare
+account (32 characters or more). Configure the authorization Worker to expect
+the same secret at `/introspect`. Redeploy the cf-memory Worker from the
+checkout with the command for your deployment.
 
 ## What the authorization Worker must answer
 
@@ -35,7 +44,7 @@ The answer is JSON:
 
 - `aud` must contain `RESOURCE_URI`, or the token is refused.
 - `sub` is `user:<id>` for a person or `machine:<name>` for automation. A
-  machine token acts as the instance owner.
+  machine token acts as the instance owner with the scopes its issuer grants.
 - `email` must be a verified address. It links a person's first token to the
   row their invitation created.
 - Scopes are `notes:read`, `notes:write` and `admin`.
@@ -43,6 +52,7 @@ The answer is JSON:
 Any failure, including the authorization Worker being unreachable, is treated
 as "not authorised".
 
-People are invited by the owner from the web pages
-([Web pages behind Cloudflare Access](WEB-ACCESS.md)). The fixed `API_TOKEN`
-keeps working beside team mode.
+Invite each person in the cf-memory web interface. To let an invited person
+use the web pages, allow their email in the Cloudflare Access policy as well.
+OAuth tokens for MCP and REST are verified by the authorization Worker. The
+fixed owner `API_TOKEN` continues to work. [Web pages behind Cloudflare Access](WEB-ACCESS.md)

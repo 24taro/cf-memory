@@ -8,6 +8,10 @@ You do not need a domain of your own. The `workers.dev` address works, as long
 as the Access application covers only the `/access` path. An application that
 covers the whole address would also block your agents' token requests to `/mcp`.
 
+These steps use a Git checkout to keep your Wrangler configuration across
+updates. If you deployed through npm, see [Manage an npm deployment from
+Git](#manage-an-npm-deployment-from-git) before editing the configuration.
+
 1. In the Cloudflare dashboard, go to Zero Trust → Access controls →
    Applications → Create new application → Self-hosted and private.
 
@@ -21,7 +25,10 @@ covers the whole address would also block your agents' token requests to `/mcp`.
    Do not use Add Workers: it protects the whole Worker, `/mcp` included.
 
 3. Under Access policies, choose Create new policy. Set the selector to Emails,
-   enter your own address, name the policy and save it. Then choose Create.
+   choose the Allow action, enter your own address, name the policy and save it.
+   Then choose Create. For a team, also allow each person who will use the web
+   pages and invite them in cf-memory. Clients that use only MCP or REST use
+   their own API or OAuth token.
 
 4. Open the application again from the list and copy the Application Audience
    (AUD) Tag at the bottom of the Additional settings tab. Your team domain is
@@ -38,13 +45,36 @@ covers the whole address would also block your agents' token requests to `/mcp`.
    `OWNER_EMAIL` is required once `ACCESS_AUD` is set: without it every request
    fails.
 
-6. Run `./install.sh --no-client`, then open
+6. Redeploy from the checkout (`./install.sh --no-client` for an original Git
+   installation, or the command below for an npm-managed deployment). Then open
    `https://cf-memory.<your-subdomain>.workers.dev/access` and sign in.
 
-Only `/access` is behind Access at the edge. On every other path the Worker
-itself verifies the Access token's signature, team domain and audience, so a
-request without a valid one gets nothing. An address that is not the owner's,
-and was not invited, is refused.
+Cloudflare Access protects the `/access` sign-in path and its children. For
+browser sessions on protected pages, the Worker verifies the Access token's
+signature, team domain and audience, then checks the person's membership.
+Agents can still reach `/mcp` and the REST API using Bearer tokens.
+
+## Manage an npm deployment from Git
+
+On the **computer that originally deployed the Worker**, use a persistent Git
+checkout of the source matching your installed npm version. The package
+records this Git revision as `cfMemorySourceCommit`; for example,
+`npm view cf-memory@0.2.0 cfMemorySourceCommit` prints the revision for 0.2.0.
+Check out the matching revision and edit its `wrangler.jsonc`. Read the
+original account ID from `account` in
+`~/.cf-memory/npm/deployment/.cf-memory.deployment.json`. From the checkout,
+run this with that ID:
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=YOUR_ACCOUNT_ID \
+  CF_MEMORY_INSTALL_DIR="$HOME/.cf-memory/npm/deployment" ./install.sh --no-client
+```
+
+This uses the original deployment record and token, and deploys the
+configuration in your checkout. Keep your configuration changes when updating
+that checkout and use the same command for future Worker updates. Switching
+back to `cf-memory deploy` deploys the npm package's bundled configuration.
+The connected clients can continue using the npm CLI.
 
 ## With a domain of your own
 

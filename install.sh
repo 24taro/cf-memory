@@ -206,5 +206,7 @@ profile. After installing the hooks, approve them once in Codex with /hooks:
 DONE
 fi
 echo
-echo "Check any time:  node cf-memory-agent/scripts/agent.mjs doctor"
+if [ "$CLIENTS" = 1 ]; then
+  echo "From this checkout, run: node cf-memory-agent/scripts/agent.mjs doctor"
+fi
 exit "$CLIENT_FAILED"

@@ -302,7 +302,7 @@ export const SkillPage: FC<{
       <p class="meta muted">🔀 フォーク元は非公開です</p>
     ) : null}
     <p class="meta">{p.description}</p>
-    {p.provenanceUrl ? <p><a href={p.provenanceUrl}>保存根拠 / provenance</a></p> : null}
+    {p.provenanceUrl ? <p><a href={p.provenanceUrl}>保存した内容の出典</a></p> : null}
     <div class="prose" dangerouslySetInnerHTML={{ __html: p.bodyHtml }} />
     <p>
       <form method="post" action={`/@${p.handle}/skills/${p.slug}/fork`} style="display:inline">
@@ -458,7 +458,7 @@ export const NotePage: FC<{
       </div>
     </div>
     <div class="prose" dangerouslySetInnerHTML={{ __html: p.bodyHtml }} />
-    {p.provenanceUrl ? <p><a href={p.provenanceUrl}>保存根拠 / provenance</a></p> : null}
+    {p.provenanceUrl ? <p><a href={p.provenanceUrl}>保存した内容の出典</a></p> : null}
 
     {p.backlinks.length > 0 || p.outgoing.length > 0 ? (
       <div class="mesh">

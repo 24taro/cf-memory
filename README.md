@@ -2,11 +2,9 @@
 
 [![CI](https://github.com/24taro/cf-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/24taro/cf-memory/actions/workflows/ci.yml) · [MIT License](LICENSE)
 
-**Give Claude Code and Codex a memory that lives in your Cloudflare account.**
-Resume a repository in a new session with yesterday's decisions, search the
-conversation that justified them, and keep the useful parts as notes.
+**Keep working across computers with Claude Code and Codex.** Connect both computers to the same cf-memory instance. Open a checkout with the same Git remote in a new session to pick up the previous session’s last reply. With hooks enabled, each prompt searches your notes and skills by keyword and brings matching context into the conversation.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Data and retention](#where-your-data-lives) · [日本語](README.ja.md)
+[Quick start](README.md#quick-start) · [How it works](README.md#how-it-works) · [Data and retention](README.md#where-your-data-lives) · [日本語](README.ja.md)
 
 | When you… | cf-memory… |
 | --- | --- |
@@ -34,32 +32,21 @@ npm install -g cf-memory
 cf-memory setup
 ```
 
-You can also run `npx cf-memory setup` without a global install. Installing
-the npm package alone leaves Cloudflare and your client settings untouched.
+You can also run `npx cf-memory setup`. If you choose npx, prefix the other
+`cf-memory` commands below with `npx` too. Installing the package alone does
+not deploy a Worker or change your clients.
 
-- **First computer.** Choose **Deploy on my Cloudflare account**. You need
-  Workers Paid with R2 enabled, a `workers.dev` subdomain, Bash, OpenSSL, and
-  curl. Approve the Cloudflare login to set up the Worker, two D1 databases,
-  and bucket in your account. If your login has access to multiple accounts,
-  enter the [Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/#copy-your-account-id) when prompted.
-- **Another computer.** Choose **Connect this computer to an existing Worker**.
-  Enter the Worker URL and the API token from the first setup. The token
-  prompt hides your input. You can use the existing Worker without another
-  deployment. For a Worker deployed through npm, the first computer's token
-  is stored in `~/.cf-memory/npm/deployment/.cf-memory.secrets`.
-- **After setup.** Restart Claude Code. Start Codex with `cf-memory codex`
-  (or `npx cf-memory codex`) and approve the cf-memory hooks in `/hooks`.
-  To start Codex directly, load the exports with `eval "$(cf-memory env)"`
-  in your shell. Run `cf-memory doctor` to check the connection and hooks.
+- **Create a Worker.** Choose **Deploy on my Cloudflare account**. You need Bash, OpenSSL, curl and a Cloudflare account on Workers Paid. In the dashboard, open **Storage & databases → R2 → Overview** and complete the checkout if R2 is not yet active. Set up a `workers.dev` subdomain under **Workers & Pages**. Approve the Cloudflare login. If it covers several accounts, enter the target account ID at the prompt. Setup creates a Worker, two D1 databases and an R2 bucket. [Enable R2](https://developers.cloudflare.com/r2/get-started/) · [Configure workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/#configure-workersdev) · [Find your account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/#copy-your-account-id)
+- **Connect another computer.** Choose **Connect this computer to an existing Worker**. Use the URL shown as **Server** at deployment and the owner's API token. Transfer the token privately and enter it at the hidden prompt. On the computer that deployed via npm, the URL is the `origin` in `~/.cf-memory/npm/deployment/.cf-memory.deployment.json` and the token is in `~/.cf-memory/npm/deployment/.cf-memory.secrets`. You can also connect to a Worker deployed from Git.
+- **Start your client.** Restart Claude Code. For Codex, run `cf-memory codex` (or `npx cf-memory codex`), open `/hooks` and approve the cf-memory hooks. If you start Codex directly, run `eval "$(cf-memory env)"` first, or `eval "$(npx cf-memory env)"` for npx.
 
-Use `cf-memory deploy` to set up a Worker without connecting a client. To
-update an npm deployment, run `npm install -g cf-memory@latest`, then
-`cf-memory deploy`. It checks the original deployment before updating it
-and keeps the deployment state in `~/.cf-memory/npm/deployment`. Run
-`cf-memory connect` again to update the clients. The same command can
-connect to a Worker from the Git installer. If Claude Code already uses
-a marketplace from an older checkout, review that entry in Claude Code
-before switching it to the npm installation.
+To deploy the Worker alone, run `cf-memory deploy`. To update an npm deployment,
+run `npm install -g cf-memory@latest`, then `cf-memory deploy`; with npx use
+`npx cf-memory@latest deploy`. Keep `~/.cf-memory/npm/deployment` on the
+deployment computer when updating or resuming an interrupted setup. On each
+connected computer, update the client hooks with `cf-memory connect` (or
+`npx cf-memory@latest connect`). If Claude Code still references a marketplace
+in an older Git checkout, review that entry before switching to npm.
 
 ### Install from Git
 
@@ -114,18 +101,17 @@ repository. The SessionStart hook brings in the previous reply, so the agent
 can answer **Blue Lantern** from that context. Both clients can use the same
 handoff when they connect to the same instance.
 
-If the new session misses the fact, check the hooks and connection from the
-cf-memory checkout.
-
-```bash
-node cf-memory-agent/scripts/agent.mjs doctor
-```
+If the new session misses the name, run `cf-memory doctor` (or `npx cf-memory doctor`).
+For a Git install, run `node cf-memory-agent/scripts/agent.mjs doctor` from the checkout.
+Look for a reachable server in `auth.reachable` and check the installation details
+under `clients` for the client you are using. In Codex, confirm approval in
+`/hooks`, then repeat the two-session test to check that the hooks actually run.
 
 For older conversations, ask the agent to search the log by keyword, such as
 `log_search` for `Blue Lantern`. Save a decision as a note when you want it to
 surface in future keyword Recall.
 
-### Update or resume setup
+### Update or resume a Git installation
 
 To update, pull the latest changes in the same checkout and run `./install.sh`
 again. Keep `.cf-memory.secrets` and `.cf-memory.deployment.json`. They identify
@@ -162,19 +148,14 @@ If Codex prompts again after an update, review the hooks in `/hooks`.
    conversation itself (`log_search`, `log_read`) and saves what is worth
    keeping as a note (`notes_put`).
 
-```mermaid
-flowchart LR
-  A[Claude Code / Codex] -- hooks: prompt, reply, actions --> P[cf-memory agent]
-  P -- log_append --> W[Worker]
-  W --> L[(D1: conversation log)]
-  W --> N[(D1: notes, skills, core memory)]
-  W --> R[(R2: skill files)]
-  A -- MCP: recall, log_search, notes_put --> W
-```
+![The hook sends events and searches to your Worker. Matching notes return to the client before it answers. D1 stores the conversation log and memory. R2 holds skill attachments.](docs/how-it-works.png)
 
 Search is keyword-only: SQLite FTS5 trigram indexes over notes and
 conversations, with a substring fallback for one- and two-character queries.
-It works for Japanese and English.
+It works for Japanese and English. When several notes match, recall also takes
+view counts, curation stage, and the last update into account. Older notes can
+move down the list and stay available for search. When a decision changes,
+update the note or mark which note supersedes it.
 
 ## Where your data lives
 
@@ -182,11 +163,14 @@ The hooks send conversation data to your Worker. Your Cloudflare account stores
 it in D1, and skill attachments live in R2. Recalled text becomes part of the
 coding client's context and follows that client's model and data settings.
 The browser UI loads Google Fonts and may request external images embedded in
-notes. The installer stores the API token in `.cf-memory.secrets` in this
-checkout (mode 0600, ignored by Git). When you connect Claude Code, the
-installer also saves the token as an Authorization header in Claude Code's
-user MCP configuration (`~/.claude.json` by default, or `.claude.json` in
-`CLAUDE_CONFIG_DIR` if set). Keep both files private.
+notes.
+
+Each computer connected through npm stores the owner token in
+`~/.cf-memory/npm/connection.json`. The deployment computer also stores it in
+`.cf-memory.secrets` under `~/.cf-memory/npm/deployment/` (npm) or in the
+checkout (Git). Claude Code saves the token in the Authorization header of
+its user MCP configuration (`~/.claude.json` by default, or `.claude.json`
+in `CLAUDE_CONFIG_DIR`). Keep these files private. [Rotate the owner token](SECURITY.md#rotate-the-owner-token)
 
 ### Delete conversation logs
 
@@ -204,7 +188,10 @@ maintenance. Saved provenance can outlive its source event.
    discard every queued, held, and rejected entry for both clients in that
    profile, delete the `spool` directory before restarting either client.
    Entries still queued locally can be uploaded again. Set
-   `CF_MEMORY_LOG_ENABLED=false` to turn off recording and sending.
+   `CF_MEMORY_LOG_ENABLED=false` to stop recording and uploading log entries.
+   Automatic recall can still send search text from your prompts to the Worker.
+   To pause that too, set `CF_MEMORY_RECALL_ENABLED=false` in each client's environment
+   or set both keys to `false` in its agent profile (default `~/.cf-memory/v3/config.json`).
 2. Find the entry ID with `log_search`. In Cloudflare, open the D1 console of
    the database bound as `LOGS` (`cf-memory-logs` by default). Run the `SELECT`
    first, then replace `123` with the row ID you verified. The database trigger
@@ -228,27 +215,29 @@ and additional charges for each service.
 
 ## Uninstall
 
-To disconnect your agent, run the commands for the client you installed:
+Close the clients first. On each computer, run the hook removal command for
+the client you want to disconnect, then remove its MCP registration. The npm
+uninstall command requires cf-memory 0.2.1 or later.
 
-```bash
-node cf-memory-agent/scripts/agent.mjs uninstall --client claude-code
-claude mcp remove cf-memory --scope user
+| Client | npm (add `npx` if needed) | Git (from the checkout) | Remove the MCP registration |
+| --- | --- | --- | --- |
+| Claude Code | `cf-memory uninstall --client claude-code` | `node cf-memory-agent/scripts/agent.mjs uninstall --client claude-code` | `claude mcp remove cf-memory --scope user` |
+| Codex | `cf-memory uninstall --client codex` | `node cf-memory-agent/scripts/agent.mjs uninstall --client codex` | `codex mcp remove cf-memory` |
 
-node cf-memory-agent/scripts/agent.mjs uninstall --client codex
-codex mcp remove cf-memory
-```
+If you added the Codex environment exports or the `cf-memory env` invocation to
+your shell profile, remove those lines and open a new shell. Once all local clients
+are disconnected, delete `~/.cf-memory/npm/connection.json` to remove the npm
+client's saved token. If you installed globally, run `npm uninstall -g cf-memory`.
+Local queued logs and diagnostics remain under `~/.cf-memory/v3` by default.
 
-For Codex, also remove the `CF_MEMORY_MCP_URL` and `CF_MEMORY_ACCESS_TOKEN`
-export lines from your shell profile and open a new shell. The uninstaller
-keeps the local spool and diagnostics in `~/.cf-memory/v3`.
-
-To remove the hosted instance, open its original account in Cloudflare and
-match the Worker name and account against `.cf-memory.deployment.json` before
-deleting it. To also remove its data, match both D1 database IDs and the R2
-bucket in that file. Delete the databases and empty and delete the bucket.
-Remove any associated Cloudflare Access or custom-domain configuration that
-you created for the instance. Delete `.cf-memory.secrets` and
-`.cf-memory.deployment.json` from the checkout when you finish.
+**Removing the hosted instance** affects every connected computer. In the
+original Cloudflare account, match the Worker name, both D1 database IDs and R2
+bucket against `.cf-memory.deployment.json` in the Git checkout or
+`~/.cf-memory/npm/deployment/`. Delete the Worker. If you also want to erase the
+data, delete both D1 databases, then empty and delete the R2 bucket. Remove any
+Access application or custom domain you created for this instance. Keep the
+deployment record and `.cf-memory.secrets` while you still manage the Worker.
+Delete those local files after retiring it.
 
 ## More
 

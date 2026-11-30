@@ -29,10 +29,16 @@ const usage = `cf-memory ${version}
   cf-memory connect [--url URL]         Connect this computer to an existing Worker
                     [--client claude-code|codex|both]
                     [--token-file PATH]
-  cf-memory doctor                     Check server credentials and hooks
+  cf-memory doctor [--refresh] [--no-versions]  Check server access and hook registration
+  cf-memory rotate-token                Replace the token of this computer's npm deployment
+  cf-memory uninstall --client claude-code|codex|both [--dry-run]   Remove local hooks
+  cf-memory flush [--client claude-code|codex]           Send queued entries
+  cf-memory replay-rejected [--client claude-code|codex] Requeue refused entries
+  cf-memory replay-held [--client claude-code|codex] [selection] [--to-current]
+    Select by --origin, --account or --unknown, --session, --since, or --until.
   cf-memory codex [args...]            Start Codex with the saved connection
   cf-memory env                        Print shell exports for a direct Codex launch
-  cf-memory whoami | note | skill | mem | …   Work with your memory store
+  cf-memory whoami | note | skill | mem | …   Work with your memory store (cf-memory note --help)
 
 Requires Node.js 22.12+ on the 22.x line, or 24+.
 Deploy needs a Cloudflare Workers Paid account with R2 and workers.dev enabled.
@@ -147,7 +153,13 @@ function readConnection(required = false) {
   }
   let saved;
   try { saved = JSON.parse(content); } catch { throw Error('The saved npm connection is unreadable.'); }
-  return { url: validOrigin(saved.url), token: parseToken(saved.token) };
+  const url = validOrigin(saved.url);
+  if (saved.useDeploymentToken === true) {
+    const current = deployment();
+    if (current?.url !== url) throw Error('The saved deployment no longer matches the connection. Reconnect with its URL and token file.');
+    return current;
+  }
+  return { url, token: parseToken(saved.token) };
 }
 
 function deploymentRecord() {
@@ -170,15 +182,27 @@ function connectionEnv({ url, token }) {
 }
 
 async function verify({ url, token }) {
+  let response;
   try {
-    const response = await fetch(url + '/api/v1/whoami', {
+    response = await fetch(url + '/api/v1/whoami', {
       headers: { authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(12_000),
     });
-    if (response.ok && JSON.parse(await responseText(response, 16384)).token_status === 'active') return;
   } catch {
-    // The error might include transport details. Use a message that never prints the token.
+    throw Error('Could not reach the Worker. Check its URL and your network connection, then retry.');
   }
-  throw Error('The Worker did not accept this URL and API token. Check the original installation, then retry.');
+  if (response.ok) {
+    let identity;
+    try { identity = JSON.parse(await responseText(response, 16384)); } catch {
+      throw Error('The Worker did not return a cf-memory identity. Check that the URL points to your cf-memory deployment.');
+    }
+    if (identity.token_status === 'active') return;
+  } else {
+    await response.body?.cancel();
+    if (![401, 403].includes(response.status)) throw Error('The Worker returned HTTP ' + response.status + '. Check its URL and status, then retry.');
+  }
+  const error = Error('The Worker did not accept this API token. Run cf-memory connect --url URL --token-file PATH using the current Worker token.');
+  error.code = 'EWORKERTOKEN';
+  throw error;
 }
 
 async function availableClient(name) {
@@ -209,7 +233,7 @@ async function checkClients(clients) {
     const version = await new Promise(resolve => execFile('claude', ['--version'], { timeout: 10_000 }, (error, stdout) => resolve(error ? '' : stdout)));
     const [, major, minor, patch] = version.match(/^(\d+)\.(\d+)\.(\d+)(?:\s|$)/) ?? [];
     if (!(+major > 2 || (+major === 2 && (+minor > 1 || (+minor === 1 && +patch >= 327))))) {
-      throw Error('Claude Code 2.1.327 or later is required. Update it or choose --client codex.');
+      throw Error('Claude Code 2.1.327 or later is required. Update Claude Code, or rerun setup and select only Codex when asked which client to connect.');
     }
   }
 }
@@ -268,8 +292,14 @@ function marketplaceAgent() {
   return join(marketplace, 'cf-memory-agent/scripts/agent.mjs');
 }
 
-async function connect(connection, clients) {
-  await verify(connection);
+async function connect(connection, clients, retrySavedToken = false) {
+  try {
+    await verify(connection);
+  } catch (error) {
+    if (!retrySavedToken || !interactive || error.code !== 'EWORKERTOKEN') throw error;
+    connection.token = parseToken(await ask('The saved token was refused. Enter the current Worker API token (input hidden): ', { secret: true }));
+    await verify(connection);
+  }
   // Keep a verified connection so an interrupted client install can be retried
   // without entering the token again.
   atomicFile(connectionFile, JSON.stringify(connection) + '\n');
@@ -285,7 +315,7 @@ async function connect(connection, clients) {
         console.log('Restart Claude Code in your project.');
       } else {
         await run('codex', ['mcp', 'add', 'cf-memory', '--url', endpoint, '--bearer-token-env-var', 'CF_MEMORY_ACCESS_TOKEN']);
-        console.log('Start with cf-memory codex, then open /hooks and approve the cf-memory hooks.');
+        console.log('Start with npx cf-memory codex, then open /hooks and approve the cf-memory hooks.');
       }
     } catch (error) {
       failures.push(client);
@@ -294,18 +324,19 @@ async function connect(connection, clients) {
   }
   if (failures.length) throw Error('Retry the unfinished client with cf-memory connect --client ' +
     (failures.length > 1 ? 'both' : failures[0]) + '.');
-  console.log('Check the connection with cf-memory doctor. Try these prompts in a Git project:');
-  console.log('  1. Save a cf-memory note for this project titled blue-lantern. The smoke test is called Blue Lantern.');
-  console.log('  2. Ask: What is our blue-lantern smoke test called?');
+  console.log('Run npx cf-memory doctor. Open two successive sessions in the same Git project:');
+  console.log('  1. In the first session, say: Our smoke test is called Blue Lantern. Repeat its name in your reply. Then close the session.');
+  console.log('  2. In a new session, ask: What did we call our smoke test? Answer without using tools.');
 }
 
-async function deploy(account) {
+async function deploy(account, { rotate = false } = {}) {
+  if (rotate && deploymentRecord()?.phase !== 'ready') throw Error('Token rotation needs the original npm deployment on this computer.');
   account ||= process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID || deploymentRecord()?.account;
   if (account && !/^[0-9a-f]{32}$/i.test(account)) throw Error('--account needs a 32-character Cloudflare account ID.');
   console.log('Cloudflare setup needs Workers Paid, R2, and a workers.dev subdomain.');
   directory(deployState);
   const release = releaseDirectory();
-  await run('bash', [join(release, 'install.sh'), '--no-client'], {
+  await run('bash', [join(release, 'install.sh'), '--no-client', ...(rotate ? ['--rotate-token'] : [])], {
     cwd: release,
     env: {
       ...process.env, CF_MEMORY_INSTALL_DIR: deployState, CF_MEMORY_BUILD_GIT_SHA: cfMemorySourceCommit,
@@ -318,13 +349,19 @@ async function deploy(account) {
 }
 
 async function existingConnection(options) {
-  const saved = readConnection();
-  const previous = saved ?? deployment();
+  if (options.url && options['token-file']) {
+    return {
+      connection: { url: validOrigin(options.url), token: parseToken(readLocal(options['token-file'])) },
+      reuseSaved: false,
+    };
+  }
+  const previous = readConnection() ?? deployment();
   const url = validOrigin(options.url ?? previous?.url ?? await ask('Worker URL: '));
-  const token = options['token-file'] ? readLocal(options['token-file']) :
-    process.env.CF_MEMORY_ACCESS_TOKEN && process.env.CF_MEMORY_MCP_URL && validOrigin(process.env.CF_MEMORY_MCP_URL) === url
-      ? process.env.CF_MEMORY_ACCESS_TOKEN : previous?.url === url ? previous.token : await ask('API token (input hidden): ', { secret: true });
-  return { url, token: parseToken(token) };
+  const envToken = process.env.CF_MEMORY_ACCESS_TOKEN && process.env.CF_MEMORY_MCP_URL && validOrigin(process.env.CF_MEMORY_MCP_URL) === url
+    ? process.env.CF_MEMORY_ACCESS_TOKEN : null;
+  const reuseSaved = !options['token-file'] && !envToken && previous?.url === url;
+  const token = options['token-file'] ? readLocal(options['token-file']) : envToken ?? (reuseSaved ? previous.token : await ask('API token (input hidden): ', { secret: true }));
+  return { connection: { url, token: parseToken(token) }, reuseSaved };
 }
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -334,9 +371,35 @@ const clientOptions = { client: { type: 'string' }, url: { type: 'string' }, 'to
 async function main([command, ...args]) {
   if (!command || ['-h', '--help', 'help'].includes(command)) return console.log(usage);
   if (['-v', '--version'].includes(command)) return console.log(version);
+  const help = args.includes('--help') || args.includes('-h');
+  const agentCommands = ['doctor', 'flush', 'replay-held', 'replay-rejected'];
+  if (help && [...agentCommands, 'env', 'uninstall', 'rotate-token', 'setup', 'deploy', 'connect'].includes(command)) return console.log(usage);
+  if (command === 'rotate-token') {
+    readOptions(args, {});
+    return withSetupLock(async () => {
+      const saved = readConnection();
+      const previous = deployment();
+      // Follow the installer's verified secrets file even if rotation is interrupted.
+      // A separate saved credential at the same origin must keep its own identity.
+      const followsDeployment = previous && saved?.url === previous.url && saved.token === previous.token;
+      if (followsDeployment) {
+        atomicFile(connectionFile, JSON.stringify({ url: previous.url, useDeploymentToken: true }) + '\n');
+      }
+      const updated = await deploy(undefined, { rotate: true });
+      if (followsDeployment) atomicFile(connectionFile, JSON.stringify(updated) + '\n');
+      console.log('Token rotated. Reconnect clients on this computer and other computers with npx cf-memory connect --url ' + updated.url + ' --token-file PATH using the new token.');
+    });
+  }
+  if (command === 'uninstall') {
+    const options = readOptions(args, { client: { type: 'string' }, 'dry-run': { type: 'boolean' } });
+    if (!['codex', 'claude-code', 'both'].includes(options.client)) throw Error('Choose --client codex, claude-code, or both to remove its hooks.');
+    const flags = ['--client', options.client === 'both' ? 'all' : options.client];
+    if (options['dry-run']) flags.push('--dry-run');
+    const removeHooks = () => run(process.execPath, [agent, 'uninstall', ...flags]);
+    return options['dry-run'] ? removeHooks() : withSetupLock(removeHooks);
+  }
   if (command === 'setup' || command === 'deploy' || command === 'connect') {
     const options = readOptions(args, command === 'connect' ? clientOptions : accountOption);
-    if (options.help) return console.log(usage);
     const selection = command === 'setup' ? await ask(
       'Set up cf-memory\n  1. Deploy on my Cloudflare account\n  2. Connect this computer to an existing Worker\nChoose 1 or 2: ',
     ) : null;
@@ -348,7 +411,7 @@ async function main([command, ...args]) {
     return withSetupLock(async () => {
       if (deployOnly || selection === '1') {
         if (selection === '1' && !options.account && !process.env.CLOUDFLARE_ACCOUNT_ID && !process.env.CF_ACCOUNT_ID && !deploymentRecord()?.account) {
-          options.account = await ask('Cloudflare account ID (Enter if your login has one account): ');
+          options.account = await ask('Cloudflare account ID (press Enter if your login has only one account): ');
         }
         const record = await deploy(options.account);
         if (deployOnly) console.log('Connect clients with cf-memory connect --url ' + record.url);
@@ -359,26 +422,41 @@ async function main([command, ...args]) {
           options.url = await ask(previous ? 'Worker URL (' + previous.url + '): ' : 'Worker URL: ') || previous?.url;
           if (!options.url) throw Error('Enter the Worker URL shown by the original installation.');
         }
-        await connect(await existingConnection(options), clients);
+        const { connection, reuseSaved } = await existingConnection(options);
+        await connect(connection, clients, reuseSaved);
       }
     });
   }
   if (command === 'env') {
+    readOptions(args, {});
     const active = readConnection(true);
-    const read = 'const saved=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); if(saved.url!==process.argv[2]) process.exit(1); process.stdout.write(saved.token)';
+    const read = [
+      'const fs=require("node:fs"),read=p=>fs.readFileSync(p,"utf8"),saved=JSON.parse(read(process.argv[1]))',
+      'if(saved.url!==process.argv[2]) process.exit(1)',
+      'let token=saved.token',
+      'if(saved.useDeploymentToken){const d=JSON.parse(read(process.argv[3])); if(d.phase!=="ready"||d.origin!==saved.url) process.exit(1); token=read(process.argv[4]).trim().replace(/^API_TOKEN=/,"")}',
+      'if(!token) process.exit(1)',
+      'process.stdout.write(token)',
+    ].join(';');
+    const sources = [connectionFile, active.url, join(deployState, '.cf-memory.deployment.json'), join(deployState, '.cf-memory.secrets')].map(quote).join(' ');
     console.log('export CF_MEMORY_MCP_URL=' + quote(active.url + '/mcp'));
-    console.log('export CF_MEMORY_ACCESS_TOKEN="$(' + quote(process.execPath) + ' -e ' + quote(read) + ' ' + quote(connectionFile) + ' ' + quote(active.url) + ')"');
+    console.log('export CF_MEMORY_ACCESS_TOKEN="$(' + quote(process.execPath) + ' -e ' + quote(read) + ' ' + sources + ')"');
     return;
   }
   if (command === 'codex') return run('codex', args, { env: connectionEnv(readConnection(true)) });
-  if (command === 'doctor') {
+  if (agentCommands.includes(command)) {
+    if (command === 'doctor') readOptions(args, { refresh: { type: 'boolean' }, 'no-versions': { type: 'boolean' } });
+    if (command === 'flush' || command === 'replay-rejected') readOptions(args, { client: { type: 'string' } });
     const active = readConnection();
-    return run(process.execPath, [agent, 'doctor', ...args], { env: active ? connectionEnv(active) : process.env });
+    return run(process.execPath, [agent, command, ...args], {
+      env: { ...(active ? connectionEnv(active) : process.env), CF_MEMORY_NPM_CLI: '1' },
+    });
   }
+  if (help) return run(process.execPath, [join(payload, 'cli/cf-memory.mjs'), '--help']);
   const active = readConnection();
   if (active && command === 'login') throw Error('Use cf-memory connect to change the saved connection.');
   return run(process.execPath, [join(payload, 'cli/cf-memory.mjs'), command, ...args], {
-    env: active ? connectionEnv(active) : process.env,
+    env: active ? { ...connectionEnv(active), CF_MEMORY_NPM_CONNECTION: '1' } : process.env,
   });
 }
 

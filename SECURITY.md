@@ -12,18 +12,46 @@ secret, is the owner with every scope. Anyone who has the token can read and
 write everything in the instance. It is compared in constant time, and a token
 shorter than 32 characters is refused.
 
-Run the following command from the checkout that installed or adopted the
-Worker. It verifies the saved Cloudflare account, Worker identity and URL
-before uploading the new token.
+### Rotate the owner token
+
+On the computer that manages the Worker, use the command for the original
+deployment. Both installers check the saved account, Worker identity and URL
+before replacing the secret. The npm rotation command requires cf-memory 0.2.1
+or later. If the Worker was deployed with 0.2.0, update the CLI on the same
+computer and keep its deployment directory.
+
+| Worker deployed from | Command | Directory holding the deployment record and token |
+| --- | --- | --- |
+| npm | `cf-memory rotate-token` (or `npx cf-memory rotate-token`) | `~/.cf-memory/npm/deployment/` |
+| Git | `./install.sh --rotate-token` from the original checkout | The checkout directory |
+
+If rotation stops midway, keep `.cf-memory.secrets.next` in that directory
+and repeat the same command. Once the Worker accepts the new token, the
+installer saves it in `.cf-memory.secrets`.
+
+Refresh each connected computer, including the deployment computer if it also
+runs a client. For npm clients, transfer the new token file privately. Use the
+original Worker's known URL and the local path to that file. For example, on
+the npm deployment computer:
 
 ```bash
-./install.sh --rotate-token
+cf-memory connect --url https://cf-memory.YOUR-SUBDOMAIN.workers.dev \
+  --token-file "$HOME/.cf-memory/npm/deployment/.cf-memory.secrets"
 ```
 
-If the command is interrupted, keep `.cf-memory.secrets.next` and repeat the
-same command to resume. The new token replaces the saved one after the Worker
-accepts it. Restart the clients and reload the Codex environment. For the
-standalone CLI, provide the new token on standard input to `login --key-stdin`.
+Replace the example hostname before running the command. On another computer,
+replace the file path as well, then remove any temporary transfer copy.
+Restart Claude Code. For Codex, start a fresh shell and run `cf-memory codex`
+or reload `cf-memory env` before launching Codex directly. Check the connection
+with `cf-memory doctor`. For an npx installation, prefix these commands with
+`npx`.
+
+The Git installer reconnects the clients it finds in the deployment checkout
+unless you pass `--no-client`. Restart them and reload the Codex environment.
+If you use the standalone REST CLI from Git, pass the new token on standard
+input to `login --key-stdin`.
+
+### Data and access
 
 **What leaves your machine.** The hook plugin sends prompts, final replies, one
 line per tool action and the head of failed output to your Worker, and nowhere

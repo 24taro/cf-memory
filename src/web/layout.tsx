@@ -193,7 +193,7 @@ export const Layout: FC<{ title: string; handle?: string; sessionHandle?: string
                   {/* Owner-private view. */}
                   {owner ? <a href={`/@${props.handle}/preview`}>記憶プレビュー</a> : null}
                   {props.sessionHandle ? <a href="/agent-health">Agentの状態</a> : null}
-                  {props.sessionHandle ? <a href="/capture">Capture原典</a> : null}
+                  {props.sessionHandle ? <a href="/capture">受信したイベント</a> : null}
                 </div>
               </details>
             </nav>
