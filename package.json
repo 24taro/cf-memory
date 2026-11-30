@@ -1,8 +1,8 @@
 {
   "name": "cf-memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "A self-hostable memory layer for AI agents and the humans operating them \u2014 one Cloudflare-native notes+skills store with a human web garden and an MCP/REST/CLI agent door.",
+  "description": "A self-hostable memory layer for AI agents and the humans operating them — one Cloudflare-native notes+skills store with a human web garden and an MCP/REST/CLI agent door.",
   "type": "module",
   "engines": {
     "node": "^22.12.0 || >=24.0.0"
@@ -23,7 +23,8 @@
     "db:logs:apply:local": "wrangler d1 migrations apply LOGS --local",
     "db:logs:apply": "wrangler d1 migrations apply LOGS --remote",
     "cli": "node --experimental-strip-types cli/cf-memory.ts",
-    "build:check": "wrangler deploy --dry-run"
+    "build:check": "wrangler deploy --dry-run",
+    "pack:npm": "node scripts/pack-npm.mjs"
   },
   "dependencies": {
     "hono": "^4.13.16",

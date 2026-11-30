@@ -74,10 +74,17 @@ if logged_out; then
   if logged_out; then login_required; fi
 fi
 
-# The owner's token. Kept in this checkout, readable only by you, never committed.
-SECRETS_FILE=".cf-memory.secrets"
-INSTALL_CLAIM=".cf-memory.install-claim"
-DEPLOYMENT_FILE=".cf-memory.deployment.json"
+# The npm launcher keeps deployment identity outside its versioned source tree.
+INSTALL_PREFIX=""
+if [ -n "${CF_MEMORY_INSTALL_DIR:-}" ]; then
+  INSTALL_PREFIX=$(cd "$CF_MEMORY_INSTALL_DIR" && pwd -P) || fail "the installation state directory does not exist"
+  INSTALL_PREFIX="$INSTALL_PREFIX/"
+fi
+SECRETS_FILE="${INSTALL_PREFIX}.cf-memory.secrets"
+INSTALL_CLAIM="${INSTALL_PREFIX}.cf-memory.install-claim"
+DEPLOYMENT_FILE="${INSTALL_PREFIX}.cf-memory.deployment.json"
+TOKEN_PATH="$SECRETS_FILE"
+[[ "$TOKEN_PATH" = /* ]] || TOKEN_PATH="$PWD/$TOKEN_PATH"
 say "Verifying the Cloudflare account and Worker"
 if [ "$ROTATE_TOKEN" = 1 ]; then
   target=$(CI=true node scripts/reserve-worker.mjs rotate "$DEPLOYMENT_FILE" "$SECRETS_FILE") || fail "could not complete token rotation"
@@ -108,7 +115,7 @@ export -n TOKEN
 if [ "$mode" != rotated ]; then
   say "Deploying the Worker (creates the D1 databases and the R2 bucket on first run)"
   if ! CI=true wrangler deploy "$@" \
-    --var "BUILD_GIT_SHA:$(git rev-parse HEAD 2>/dev/null || echo unknown)" \
+    --var "BUILD_GIT_SHA:${CF_MEMORY_BUILD_GIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
     --var "BUILD_DATE:$(date -u +%Y-%m-%dT%H:%M:%SZ)"; then
     fail "wrangler deploy failed (see the output above)"
   fi
@@ -176,7 +183,7 @@ cf-memory is running.
 
   Server      $URL
   MCP         $URL/mcp
-  API token   $(pwd)/$SECRETS_FILE
+  API token   $TOKEN_PATH
   Connected  ${CONNECTED:- none}
 
 DONE
@@ -188,7 +195,7 @@ if [ -n "$CONNECTED" ]; then
   echo "A new session also receives the previous session's last reply for this Git repository."
 fi
 if [ "$CODEX" = 1 ]; then
-  printf -v QUOTED_SECRETS_FILE '%q' "$PWD/$SECRETS_FILE"
+  printf -v QUOTED_SECRETS_FILE '%q' "$TOKEN_PATH"
   cat <<DONE
 
 Codex reads the token from the environment. Add these two lines to your shell

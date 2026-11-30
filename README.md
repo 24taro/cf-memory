@@ -23,6 +23,46 @@ The initial release supports one owner per instance using a fixed API token.
 
 ## Quick start
 
+### Install from npm
+
+On macOS or Linux (including WSL), use Node.js 22.12+ on the 22.x line, or
+Node.js 24+, with npm. Install Claude Code 2.1.327+ or a Codex CLI with
+`/hooks` support.
+
+```bash
+npm install -g cf-memory
+cf-memory setup
+```
+
+You can also run `npx cf-memory setup` without a global install. Installing
+the npm package alone leaves Cloudflare and your client settings untouched.
+
+- **First computer.** Choose **Deploy on my Cloudflare account**. You need
+  Workers Paid with R2 enabled, a `workers.dev` subdomain, Bash, OpenSSL, and
+  curl. Approve the Cloudflare login to set up the Worker, two D1 databases,
+  and bucket in your account. If your login has access to multiple accounts,
+  enter the [Cloudflare account ID](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/#copy-your-account-id) when prompted.
+- **Another computer.** Choose **Connect this computer to an existing Worker**.
+  Enter the Worker URL and the API token from the first setup. The token
+  prompt hides your input. You can use the existing Worker without another
+  deployment. For a Worker deployed through npm, the first computer's token
+  is stored in `~/.cf-memory/npm/deployment/.cf-memory.secrets`.
+- **After setup.** Restart Claude Code. Start Codex with `cf-memory codex`
+  (or `npx cf-memory codex`) and approve the cf-memory hooks in `/hooks`.
+  To start Codex directly, load the exports with `eval "$(cf-memory env)"`
+  in your shell. Run `cf-memory doctor` to check the connection and hooks.
+
+Use `cf-memory deploy` to set up a Worker without connecting a client. To
+update an npm deployment, run `npm install -g cf-memory@latest`, then
+`cf-memory deploy`. It checks the original deployment before updating it
+and keeps the deployment state in `~/.cf-memory/npm/deployment`. Run
+`cf-memory connect` again to update the clients. The same command can
+connect to a Worker from the Git installer. If Claude Code already uses
+a marketplace from an older checkout, review that entry in Claude Code
+before switching it to the npm installation.
+
+### Install from Git
+
 **Requirements.** Cloudflare Workers Paid with R2 enabled, Git, Bash,
 Node.js 22.12+ (22.x) or 24+ with npm, OpenSSL, and curl. Use Claude Code
 2.1.327 or later, or the Codex CLI with `/hooks` support. The handoff below
