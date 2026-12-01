@@ -31,6 +31,10 @@ function copy(file, to = file) {
 
 try {
   for (const file of documents) copy(file);
+  // npm expands relative README links against HEAD. Use the public guide's explicit branch.
+  const npmReadme = join(staging, 'README.md');
+  const japaneseGuide = 'https://github.com/24taro/cf-memory/blob/main/README.ja.md';
+  writeFileSync(npmReadme, readFileSync(npmReadme, 'utf8').replace('](README.ja.md)', '](' + japaneseGuide + ')'));
   for (const file of [...deploymentFiles, ...tracked]) {
     // npm omits package-lock.json. Restore its name in the workspace at setup time.
     copy(file, join('payload', file === 'package-lock.json' ? 'dependency-lock.json' : file));
