@@ -35,7 +35,7 @@ const japaneseLinks = [];
 marked.walkTokens(marked.lexer(npmReadme), token => {
   if (token.type === 'link' && token.text === '日本語') japaneseLinks.push(token.href);
 });
-assert.deepEqual(japaneseLinks, ['https://github.com/24taro/cf-memory/blob/' + manifest.cfMemorySourceCommit + '/README.ja.md']);
+assert.deepEqual(japaneseLinks, ['https://github.com/24taro/cf-memory/blob/main/README.ja.md']);
 assert(contained.includes('package/README.ja.md'));
 assert.equal(manifest.version, version);
 assert.equal(manifest.private, undefined);
